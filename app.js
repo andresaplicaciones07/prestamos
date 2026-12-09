@@ -1700,11 +1700,12 @@ function filasHistorial(cl, cal) {
   const int = repartoInteres(cl);
   const filas = [];
   cal.mezcla.forEach((f) => {
-    if (f.tipo === "cuota") filas.push({ k: "c" + f.n, tipo: "cuota", fecha: f.fecha, f, segs: cap.porCuota.get(f.n) || [] });
+    if (f.tipo === "cuota") filas.push({ k: "c" + f.n, tipo: "cuota", fecha: f.fecha, f, segs: cap.porCuota.get(f.n) || [], anulado: (cl.interesesAnulados || []).find((a) => a && a.fecha === f.fecha) });
     else if (f.tipo === "int") filas.push({ k: "i" + f.fecha, tipo: "int", fecha: f.fecha, interes: f.interes, pagos: int.mapa.get(f.fecha) || [] });
     else filas.push({ k: "p" + f.fecha, tipo: "intpend", fecha: f.fecha, interes: f.interes });
   });
-  (cl.interesesAnulados || []).filter((a) => a && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha)).forEach((a) => {
+  // Solo si no hay una cuota con esa fecha, el interés no cobrado queda como fila suelta
+  (cl.interesesAnulados || []).filter((a) => a && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha) && !filas.some((r) => r.tipo === "cuota" && r.fecha === a.fecha)).forEach((a) => {
     filas.push({ k: "n" + a.fecha, tipo: "nocobrado", fecha: a.fecha, monto: Number(a.monto) || 0, cuando: a.cuando });
   });
   const sueltos = [];
@@ -1725,7 +1726,12 @@ function filaHistorial(cl, r, cols) {
   if (r.tipo === "cuota") {
     const f = r.f;
     let estado, col;
-    if (f.completa) { estado = f.tardio ? "Pagada · con atraso" : "Pagada"; col = C.green; }
+    const ultPago = r.segs.length ? r.segs.map((x) => x.p.fecha).sort().pop() : null;
+    if (f.completa) {
+      estado = f.tardio ? `Pagada el ${ultPago ? dm(ultPago) : "—"} · con atraso` : "Pagada";
+      col = C.green;
+      if (r.anulado) { estado += " · sin cobrar interés"; col = C.muted; }
+    }
     else if (f.parcial) { estado = `Parcial · falta ${cop(f.saldo)}`; col = f.vencida ? C.red : C.goldText; }
     else if (f.vencida) { estado = "Vencida"; col = C.red; }
     else { estado = "Pendiente"; col = C.muted; }
@@ -1763,6 +1769,10 @@ function detalleFila(cl, r) {
   const vistos = new Set();
   if (r.tipo === "cuota" || r.tipo === "favor") {
     r.segs.forEach((x) => { const gk = clavePago(x.p); if (vistos.has(gk)) return; vistos.add(gk); inner += detalleGrupoCap(cl, gk); });
+    if (r.anulado) {
+      inner += `<div style="margin-top:8px;padding-top:8px;border-top:1px solid ${C.border};font-size:13px;color:${C.text};margin-bottom:8px;">Pagó con atraso y <b>no se cobró ${cop(Number(r.anulado.monto) || 0)}</b> de interés${/^\d{4}-\d{2}-\d{2}$/.test(r.anulado.cuando || "") ? " (anotado el " + fechaCorta(r.anulado.cuando) + ")" : ""}.</div>
+        <button onclick="cobrarInteresDeNuevo('${cl.id}','${r.anulado.fecha}')" style="background:${C.surface};color:${C.text};border:1.5px solid ${C.border};border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">Volver a cobrar</button>`;
+    }
   } else if (r.tipo === "int") {
     r.pagos.forEach((p) => { const gk = clavePago(p); if (vistos.has(gk)) return; vistos.add(gk); inner += detalleGrupoInt(cl, gk); });
   } else if (r.tipo === "intpend") {

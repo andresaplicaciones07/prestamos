@@ -9,6 +9,7 @@ Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funci
 - Pantalla del cliente más corta: datos del préstamo en pocas líneas y botones pequeños.
 - Una sola lista "Historial" con cuotas, intereses y pagos, con ícono de efectivo o transferencia. Al tocar una fila se ve el detalle y se edita o borra el pago.
 - Un solo botón "Registrar pago" (capital o interés). El interés también se puede pagar mitad efectivo y mitad transferencia.
+- El interés no cobrado ya no es una fila aparte: se ve en la cuota atrasada ("Pagada el dd/mm · con atraso · sin cobrar interés") y ahí está el botón "Volver a cobrar".
 - Archivos: premium.js pasó a respaldo.js (solo Drive y avisos); se eliminó anuncios.json.
 
 ## Novedades v1.7

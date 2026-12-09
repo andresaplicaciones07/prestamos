@@ -3,7 +3,7 @@
 //  Regla de oro: si cambias app.js u otro archivo, sube también
 //  el número de CACHE_NAME (prestamos-v2, v3...).
 // ============================================================
-const CACHE_NAME = "prestamos-v18";
+const CACHE_NAME = "prestamos-v19";
 
 // Archivos propios (se guardan uno por uno: si falta alguno, los demás se guardan igual)
 const APP_SHELL = [
