@@ -97,7 +97,7 @@ function hoyISO() {
 
 // ---------- 3. Estado y persistencia ----------
 let state = null;
-let ui = { tab: "dashboard", selectedCliente: null, showAddCliente: false, editPrestamo: false, showAddPagoCap: false, showAddPagoInt: false, showAddMov: false, movTipo: "ingreso", editMovId: null, editPagoCapId: null, editPagoIntId: null, filtroMes: "", modalPago: null, busquedaCliente: "", filtroEstado: "todos", prefill: null, sim: { monto: "", tasa: "10", n: "4", freq: "quincenal", primera: "" } };
+let ui = { simAbierto: false, filaAbierta: null, tab: "dashboard", selectedCliente: null, showAddCliente: false, editPrestamo: false, showAddPagoCap: false, showAddPagoInt: false, showAddMov: false, movTipo: "ingreso", editMovId: null, editPagoCapId: null, editPagoIntId: null, filtroMes: "", modalPago: null, busquedaCliente: "", filtroEstado: "todos", prefill: null, sim: { monto: "", tasa: "10", n: "4", freq: "quincenal", primera: "" } };
 function buscarCliente(val) { ui.busquedaCliente = val; render(); }
 function setFiltroEstado(k) { ui.filtroEstado = k; render(); }
 function fechaMuyCorta(iso) {
@@ -142,11 +142,10 @@ function mensajeCobro(cl) {
   return `Hola ${nombre}, te recuerdo que tu cuota de ${cuota} vence ${cuando}. Gracias.`;
 }
 function cobrarWhatsApp(id) {
-  if (!exigirPremium("Cobro por WhatsApp")) return;
   const cl = state.clientes.find((c) => c.id === id);
   if (!cl) return;
   const tel = telWhatsApp(cl.telefono);
-  const url = (tel ? "https://wa.me/" + tel : "https://wa.me/") + "?text=" + encodeURIComponent(mensajeCobro(cl) + textoMedios());
+  const url = (tel ? "https://wa.me/" + tel : "https://wa.me/") + "?text=" + encodeURIComponent(mensajeCobro(cl));
   window.open(url, "_blank");
 }
 
@@ -412,7 +411,6 @@ function construirXlsx() {
   return zipStore(archivos);
 }
 function exportExcel() {
-  if (!exigirPremium("Exportar a Excel")) return;
   const blob = construirXlsx();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -463,7 +461,6 @@ function calcSim() {
 function usarSimulacion() {
   const r = calcSim();
   if (!r) return;
-  if (!puedeAgregarCliente()) return;
   const periodoTxt = ui.sim.freq === "semanal" ? "Semanal" : ui.sim.freq === "mensual" ? "Mensual" : "15 y 30";
   ui.prefill = { monto: r.monto, cuota: r.cuota, interes: r.interesPeriodo, tasa: r.tasa, periodo: periodoTxt, n: r.n, proxima: r.primera };
   ui.tab = "dashboard"; ui.showAddCliente = true; render();
@@ -475,8 +472,7 @@ function renderSimulador() {
   const lbl = (t) => `<div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">${t}</div>`;
   const selStyle = `width:100%;box-sizing:border-box;background:${C.surface2};border:1.5px solid ${C.border};border-radius:12px;color:${C.text};padding:10px 12px;font-size:14px;font-family:inherit;`;
   let html = card(`
-    <div style="font-size:14px;font-weight:700;color:${C.text};margin-bottom:6px;">Simulador de préstamo</div>
-    <div style="font-size:12.5px;color:${C.muted};margin-bottom:16px;">Calcula la cuota y la ganancia antes de prestar. Nada se guarda hasta que lo registres.</div>
+    <div style="font-size:12.5px;color:${C.muted};margin-bottom:16px;">Nada se guarda hasta que registres el préstamo.</div>
     <div style="display:flex;flex-direction:column;gap:12px;">
       <div>${lbl("Monto a prestar")}${inputHtml("f-sim-monto", "Ej. 500000", 'inputmode="numeric" value="' + esc(s.monto) + '" oninput="setSim(\'monto\', this.value)"')}</div>
       <div style="display:flex;gap:10px;">
@@ -543,6 +539,14 @@ function deshacerBorrado() {
     const cl = state.clientes.find((c) => c.id === payload.clienteId);
     if (cl) { cl.cuotasInteres.push(payload.pago); if (payload.pago.refCuota && !payload.pago.periodo) cl.periodosCorridos = (cl.periodosCorridos || 0) + 1; sincronizarProxima(cl); }
     if (payload.mov) state.movimientos.push(payload.mov);
+  } else if (tipo === "pagoIntGrupo") {
+    const cl = state.clientes.find((c) => c.id === payload.clienteId);
+    if (cl) {
+      cl.cuotasInteres.push(...payload.pagos);
+      payload.pagos.forEach((p) => { if (p.refCuota && !p.periodo) cl.periodosCorridos = (cl.periodosCorridos || 0) + 1; });
+      sincronizarProxima(cl);
+    }
+    state.movimientos.push(...payload.movs);
   } else if (tipo === "movimiento") {
     state.movimientos.push(payload.mov);
   } else if (tipo === "cuadre") {
@@ -873,8 +877,8 @@ function calcCliente(cl) {
 
 // ---------- 5. Acciones ----------
 function setTab(t) { ui.tab = t; ui.showAddCliente = false; ui.showAddMov = false; render(); }
-function selectCliente(id) { ui.selectedCliente = id; ui.editPrestamo = false; ui.showAddPagoCap = false; ui.showAddPagoInt = false; ui.editPagoCapId = null; ui.editPagoIntId = null; render(); }
-function toggleAddCliente() { if (!ui.showAddCliente && !puedeAgregarCliente()) return; ui.showAddCliente = !ui.showAddCliente; if (!ui.showAddCliente) ui.prefill = null; render(); if (ui.showAddCliente) setTimeout(() => { const el = document.getElementById("f-cl-nombre"); if (el) el.scrollIntoView({ block: "center" }); }, 50); }
+function selectCliente(id) { ui.selectedCliente = id; ui.filaAbierta = null; ui.editPrestamo = false; ui.showAddPagoCap = false; ui.showAddPagoInt = false; ui.editPagoCapId = null; ui.editPagoIntId = null; render(); }
+function toggleAddCliente() { ui.showAddCliente = !ui.showAddCliente; if (!ui.showAddCliente) ui.prefill = null; render(); if (ui.showAddCliente) setTimeout(() => { const el = document.getElementById("f-cl-nombre"); if (el) el.scrollIntoView({ block: "center" }); }, 50); }
 function toggleEditPrestamo() { ui.editPrestamo = !ui.editPrestamo; render(); }
 function toggleAddPagoCap() { ui.showAddPagoCap = !ui.showAddPagoCap; render(); }
 function toggleAddPagoInt() { ui.showAddPagoInt = !ui.showAddPagoInt; render(); }
@@ -887,8 +891,26 @@ function mesLabel(key) {
   return meses[parseInt(m, 10) - 1] + " " + y;
 }
 
+// Reparte lo que se entregó entre efectivo y transferencia. Si solo escribes una de las dos, la otra se completa sola.
+function repartirSalida(monto, efe, tra) {
+  if (!efe && !tra) return { efe: monto, tra: 0, ok: true };
+  if (efe && !tra && efe < monto) tra = monto - efe;
+  else if (tra && !efe && tra < monto) efe = monto - tra;
+  return { efe, tra, ok: efe + tra === monto };
+}
+// Crea en Caja la(s) salida(s) del préstamo (una por medio) y las liga al cliente.
+function crearSalidaPrestamo(cl, efe, tra) {
+  const ids = [];
+  [["efectivo", efe], ["transferencia", tra]].forEach(([medioPago, m]) => {
+    if (!m) return;
+    const id = uid();
+    ids.push(id);
+    state.movimientos.push({ id, fecha: cl.fechaInicio, concepto: "PRESTAMO", gasto: m, ingreso: 0, obs: cl.nombre, medioPago });
+  });
+  cl.movId = ids[0];
+  if (ids[1]) cl.movId2 = ids[1]; else delete cl.movId2;
+}
 function submitAddCliente() {
-  if (!puedeAgregarCliente()) return;
   const nombre = document.getElementById("f-cl-nombre").value.trim();
   const telefono = document.getElementById("f-cl-tel").value.trim();
   const fechaInicio = document.getElementById("f-cl-fecha").value || hoyISO();
@@ -899,14 +921,14 @@ function submitAddCliente() {
   const periodo = document.getElementById("f-cl-periodo").value.trim();
   const nCuotas = Number(document.getElementById("f-cl-ncuotas").value.replace(/[^\d]/g, "")) || 1;
   const proxima = document.getElementById("f-cl-proxima").value || fechaInicio;
-  const medioPago = document.getElementById("f-cl-medio").value || "efectivo";
   if (!nombre || !monto) return;
+  const sal = repartirSalida(monto, numDe("f-cl-efe"), numDe("f-cl-tra"));
+  if (!sal.ok) { alert("Efectivo + transferencia debe sumar " + cop(monto) + " (el monto prestado)."); return; }
   // movId liga este préstamo con su movimiento de salida en Caja, para
   // poder editarlo/borrarlo junto con el cliente más adelante.
-  const movId = uid();
-  const nuevo = { id: uid(), nombre, telefono, fechaInicio, montoPrestado: monto, valorCuota: cuota || monto, interes, tasaInteres: tasa, periodoPago: periodo, numeroCuotas: nCuotas, proximaFechaPago: proxima, cuotasCapital: [], cuotasInteres: [], movId };
+  const nuevo = { id: uid(), nombre, telefono, fechaInicio, montoPrestado: monto, valorCuota: cuota || monto, interes, tasaInteres: tasa, periodoPago: periodo, numeroCuotas: nCuotas, proximaFechaPago: proxima, cuotasCapital: [], cuotasInteres: [] };
   state.clientes.push(nuevo);
-  state.movimientos.push({ id: movId, fecha: fechaInicio, concepto: "PRESTAMO", gasto: monto, ingreso: 0, obs: nombre, medioPago });
+  crearSalidaPrestamo(nuevo, sal.efe, sal.tra);
   save();
   ui.selectedCliente = nuevo.id; ui.showAddCliente = false; ui.prefill = null; ui.tab = "clientes";
   render();
@@ -919,7 +941,7 @@ function removeCliente(id) {
   // Se borran también los movimientos de Caja ligados a este cliente
   // (el préstamo original y cada pago), porque se está eliminando todo
   // su historial.
-  const idsMov = new Set([cl.movId, ...cl.cuotasCapital.map((p) => p.movId), ...cl.cuotasInteres.map((p) => p.movId)].filter(Boolean));
+  const idsMov = new Set([cl.movId, cl.movId2, ...cl.cuotasCapital.map((p) => p.movId), ...cl.cuotasInteres.map((p) => p.movId)].filter(Boolean));
   const movsBorrados = state.movimientos.filter((m) => idsMov.has(m.id));
   state.movimientos = state.movimientos.filter((m) => !idsMov.has(m.id));
   state.clientes = state.clientes.filter((c) => c.id !== id);
@@ -943,6 +965,13 @@ function cancelarCliente(id) {
 
 function savePrestamo() {
   const cl = state.clientes.find((c) => c.id === ui.selectedCliente);
+  // Si el préstamo salió en efectivo + transferencia, la suma debe cuadrar con el monto.
+  let sal = null;
+  if (document.getElementById("f-p-efe")) {
+    const montoNuevo = Number(document.getElementById("f-p-monto").value.replace(/[^\d]/g, "")) || 0;
+    sal = repartirSalida(montoNuevo, numDe("f-p-efe"), numDe("f-p-tra"));
+    if (!sal.ok) { alert("Efectivo + transferencia debe sumar " + cop(montoNuevo) + " (el monto prestado)."); return; }
+  }
   // Valores de antes de guardar: sirven para saber qué tipo de fecha mostraba el formulario.
   const modoFecha = fechaManualEditable(cl) ? "manual" : (fechaEditablePorPeriodo(cl) ? "periodo" : "");
   const proxAntes = cl.proximaFechaPago, periodoAntes = cl.periodoPago, inicioAntes = cl.fechaInicio;
@@ -973,9 +1002,10 @@ function savePrestamo() {
   sincronizarProxima(cl);
   // Si el monto prestado cambió, se refleja también en el movimiento de
   // Caja que se creó cuando se registró el préstamo.
-  if (cl.movId) {
-    const m = state.movimientos.find((x) => x.id === cl.movId);
-    if (m) { m.gasto = cl.montoPrestado; m.obs = cl.nombre; m.fecha = cl.fechaInicio; const sel = document.getElementById("f-p-medio"); if (sel) m.medioPago = sel.value || "efectivo"; }
+  if (sal) {
+    const viejos = new Set([cl.movId, cl.movId2].filter(Boolean));
+    state.movimientos = state.movimientos.filter((m) => !viejos.has(m.id));
+    crearSalidaPrestamo(cl, sal.efe, sal.tra);
   }
   save(); ui.editPrestamo = false; render();
 }
@@ -1087,15 +1117,19 @@ function correrFechasUnPeriodo(cl) {
 }
 function submitPagoInt() {
   const cl = state.clientes.find((c) => c.id === ui.selectedCliente);
+  if (!cl) return;
   const fecha = document.getElementById("f-pi-fecha").value || hoyISO();
-  const monto = Number(document.getElementById("f-pi-monto").value.replace(/[^\d]/g, "")) || 0;
-  const medioPago = document.getElementById("f-pi-medio").value || "efectivo";
-  if (!monto) return;
-  const movId = uid();
+  const efe = numDe("f-pi-efe"), tra = numDe("f-pi-tra");
+  if (!efe && !tra) return;
   const periodo = (document.getElementById("f-pi-periodo") || {}).value || "";
-  cl.cuotasInteres.push({ id: uid(), fecha, monto, movId, medioPago, periodo: periodo || undefined });
+  const grupoId = uid();
+  [["efectivo", efe], ["transferencia", tra]].forEach(([medioPago, monto]) => {
+    if (!monto) return;
+    const movId = uid();
+    cl.cuotasInteres.push({ id: uid(), grupoId, fecha, monto, movId, medioPago, periodo: periodo || undefined });
+    state.movimientos.push({ id: movId, fecha, concepto: "INTERESES", gasto: 0, ingreso: monto, obs: cl.nombre, medioPago });
+  });
   sincronizarProxima(cl);
-  state.movimientos.push({ id: movId, fecha, concepto: "INTERESES", gasto: 0, ingreso: monto, obs: cl.nombre, medioPago });
   save(); ui.showAddPagoInt = false;
   ui.modalPago = { clienteId: cl.id, proxima: cl.proximaFechaPago };
   render();
@@ -1145,49 +1179,49 @@ function cobrarInteresDeNuevo(clId, fecha) {
   sincronizarProxima(cl);
   save(); render();
 }
-function removePagoInt(clId, pagoId) {
+function removePagoInt(clId, gk) {
   const cl = state.clientes.find((c) => c.id === clId);
-  const p = cl.cuotasInteres.find((x) => x.id === pagoId);
-  if (!p) return;
-  if (!confirm(`¿Eliminar este pago de interés de ${cop(p.monto)}?`)) return;
-  const mov = p.movId ? state.movimientos.find((m) => m.id === p.movId) : null;
-  if (p.movId) state.movimientos = state.movimientos.filter((m) => m.id !== p.movId);
-  cl.cuotasInteres = cl.cuotasInteres.filter((p) => p.id !== pagoId);
-  if (p.refCuota && !p.periodo && (cl.periodosCorridos || 0) > 0) cl.periodosCorridos--;
+  if (!cl) return;
+  const partes = cl.cuotasInteres.filter((p) => clavePago(p) === gk);
+  if (!partes.length) return;
+  const total = partes.reduce((t, p) => t + p.monto, 0);
+  if (!confirm(`¿Eliminar este pago de interés de ${cop(total)}?`)) return;
+  const ids = new Set(partes.map((p) => p.movId).filter(Boolean));
+  const movs = state.movimientos.filter((m) => ids.has(m.id));
+  state.movimientos = state.movimientos.filter((m) => !ids.has(m.id));
+  cl.cuotasInteres = cl.cuotasInteres.filter((p) => clavePago(p) !== gk);
+  partes.forEach((p) => { if (p.refCuota && !p.periodo && (cl.periodosCorridos || 0) > 0) cl.periodosCorridos--; });
+  ui.filaAbierta = null;
   sincronizarProxima(cl);
-  guardarPapelera("pagoInt", { clienteId: clId, pago: p, mov }, `Pago de interés de ${cop(p.monto)} eliminado.`);
+  guardarPapelera("pagoIntGrupo", { clienteId: clId, pagos: partes, movs }, `Pago de interés de ${cop(total)} eliminado.`);
   save(); render();
 }
-function toggleEditPagoInt(id) { ui.editPagoIntId = ui.editPagoIntId === id ? null : id; render(); }
-function savePagoInt(clId, pagoId) {
+function toggleEditPagoInt(gk) { ui.editPagoIntId = ui.editPagoIntId === gk ? null : gk; render(); }
+function savePagoInt(clId, gk) {
   const cl = state.clientes.find((c) => c.id === clId);
-  const p = cl.cuotasInteres.find((x) => x.id === pagoId);
-  if (!p) return;
-  const fecha = document.getElementById("f-epi-fecha-" + pagoId).value || p.fecha;
-  const monto = Number(document.getElementById("f-epi-monto-" + pagoId).value.replace(/[^\d]/g, "")) || 0;
-  const selM = document.getElementById("f-epi-medio-" + pagoId);
-  const medio = selM ? selM.value : (p.medioPago || "efectivo");
-  const cambios = [];
-  if (medio !== (p.medioPago || "efectivo")) cambios.push(`medio: ${medioTexto(p.medioPago)} → ${medioTexto(medio)}`);
-  if (monto !== p.monto) cambios.push(`monto: ${cop(p.monto)} → ${cop(monto)}`);
-  if (fecha !== p.fecha) cambios.push(`fecha: ${fechaCorta(p.fecha)} → ${fechaCorta(fecha)}`);
-  if (cambios.length) { p.ajustes = p.ajustes || []; p.ajustes.push({ cuando: hoyISO(), texto: cambios.join(", ") }); }
-  const elPer = document.getElementById("f-epi-periodo-" + pagoId);
-  if (elPer) {
-    const nuevoPer = elPer.value || undefined;
-    if (nuevoPer !== p.periodo) {
-      p.ajustes = p.ajustes || [];
-      p.ajustes.push({ cuando: hoyISO(), texto: `período: ${p.periodo ? dm(p.periodo) : "ninguno"} → ${nuevoPer ? dm(nuevoPer) : "ninguno"}` });
-      p.periodo = nuevoPer;
+  if (!cl) return;
+  const partes = cl.cuotasInteres.filter((p) => clavePago(p) === gk);
+  if (!partes.length) return;
+  const fecha = document.getElementById("f-epi-fecha-" + gk).value || partes[0].fecha;
+  const elPer = document.getElementById("f-epi-periodo-" + gk);
+  const nuevoPer = elPer ? (elPer.value || undefined) : undefined;
+  partes.forEach((p) => {
+    const monto = numDe("f-epi-monto-" + p.id) || p.monto;
+    const selM = document.getElementById("f-epi-medio-" + p.id);
+    const medio = selM ? selM.value : (p.medioPago || "efectivo");
+    const cambios = [];
+    if (medio !== (p.medioPago || "efectivo")) cambios.push(`medio: ${medioTexto(p.medioPago)} → ${medioTexto(medio)}`);
+    if (monto !== p.monto) cambios.push(`monto: ${cop(p.monto)} → ${cop(monto)}`);
+    if (fecha !== p.fecha) cambios.push(`fecha: ${fechaCorta(p.fecha)} → ${fechaCorta(fecha)}`);
+    if (elPer && nuevoPer !== p.periodo) { cambios.push(`período: ${p.periodo ? dm(p.periodo) : "ninguno"} → ${nuevoPer ? dm(nuevoPer) : "ninguno"}`); p.periodo = nuevoPer; }
+    if (cambios.length) { p.ajustes = p.ajustes || []; p.ajustes.push({ cuando: hoyISO(), texto: cambios.join(", ") }); }
+    p.fecha = fecha; p.monto = monto; p.medioPago = medio;
+    if (p.movId) {
+      const m = state.movimientos.find((x) => x.id === p.movId);
+      if (m) { m.fecha = fecha; m.ingreso = monto; m.medioPago = medio; }
     }
-  }
-  if (elPer) { const nuevoPer = elPer.value || undefined; if (nuevoPer !== p.periodo) cambios.length || (p.ajustes = p.ajustes || []), (p.ajustes = p.ajustes || []).push({ cuando: hoyISO(), texto: `período: ${p.periodo ? dm(p.periodo) : "ninguno"} → ${nuevoPer ? dm(nuevoPer) : "ninguno"}` }), p.periodo = nuevoPer; }
-  p.fecha = fecha; p.monto = monto; p.medioPago = medio;
+  });
   sincronizarProxima(cl);
-  if (p.movId) {
-    const m = state.movimientos.find((x) => x.id === p.movId);
-    if (m) { m.fecha = fecha; m.ingreso = monto; m.medioPago = medio; }
-  }
   ui.editPagoIntId = null;
   save(); render();
 }
@@ -1378,7 +1412,7 @@ function guardarProximaModal() {
 }
 function cerrarModalPago() { ui.modalPago = null; render(); }
 
-const TABS = [["dashboard", "Resumen", "inicio", "Resumen"], ["clientes", "Clientes", "clientes", "Clientes"], ["caja", "Caja", "wallet", "Libro de Caja"], ["simulador", "Simulador", "calc", "Simulador"], ["mas", "Más", "menu", "Más"]];
+const TABS = [["dashboard", "Resumen", "inicio", "Resumen"], ["clientes", "Clientes", "clientes", "Clientes"], ["caja", "Caja", "wallet", "Libro de Caja"], ["mas", "Más", "menu", "Más"]];
 function renderTabs() {
   return `<nav style="position:fixed;left:0;right:0;bottom:0;z-index:20;background:${C.surface};border-top:1px solid ${C.border};padding-bottom:env(safe-area-inset-bottom,0px);">
     <div style="max-width:640px;margin:0 auto;display:flex;">${TABS.map(([k, l, ic]) => {
@@ -1478,7 +1512,9 @@ function renderDashboard() {
       <div style="display:flex;gap:10px;">${inputHtml("f-cl-monto", "Monto prestado", 'inputmode="numeric"' + (ui.prefill ? ' value="' + ui.prefill.monto + '"' : ""))}${inputHtml("f-cl-cuota", "Valor cuota", 'inputmode="numeric"' + (ui.prefill ? ' value="' + ui.prefill.cuota + '"' : ""))}</div>
       <div style="display:flex;gap:10px;">${inputHtml("f-cl-interes", "Interés por período", 'inputmode="numeric"' + (ui.prefill ? ' value="' + ui.prefill.interes + '"' : ""))}${inputHtml("f-cl-tasa", "Tasa interés %", 'inputmode="decimal"' + (ui.prefill ? ' value="' + ui.prefill.tasa + '"' : ""))}</div>
       <div style="display:flex;gap:10px;">${inputHtml("f-cl-periodo", "Periodo de pago (ej. 6 y 21)", ui.prefill ? 'value="' + esc(ui.prefill.periodo) + '"' : "")}${inputHtml("f-cl-ncuotas", "N° de cuotas", 'inputmode="numeric" value="' + (ui.prefill ? ui.prefill.n : 1) + '"')}</div>
-      <div><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">El préstamo salió por</div>${selectMedioPago("f-cl-medio", "efectivo")}</div>
+      <div><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">Cómo entregaste el dinero</div>
+        <div style="display:flex;gap:10px;">${inputHtml("f-cl-efe", "Efectivo", 'inputmode="numeric"')}${inputHtml("f-cl-tra", "Transferencia", 'inputmode="numeric"')}</div>
+        <div style="font-size:11.5px;color:${C.muted};margin-top:4px;">Si lo dejas vacío, se toma todo como efectivo. Si llenas uno, el otro se completa solo.</div></div>
       <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitAddCliente()")}${ghostBtn("Cancelar", "toggleAddCliente()", false)}</div>
     </div>`);;
   html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
@@ -1578,24 +1614,19 @@ function renderClientes() {
       <span style="font-size:12px;color:${C.muted};">Próx. pago: ${fechaCorta(cl.proximaFechaPago)}</span>
     </div>
     ${resumenDeudaHtml(cl)}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px 20px;">
-      ${stat("Fecha del préstamo", fechaCorta(cl.fechaInicio))}
-      ${stat("Tiempo del préstamo", textoHace(diasDesdeISO(cl.fechaInicio)) || "—")}
-      ${stat("Monto prestado", cop(cl.montoPrestado))}
-      ${stat("Total a pagar", cop(cl.calc.totalPagar))}
-      ${stat("Valor de cuota", cop(cl.valorCuota), C.green)}
-      ${stat("Número de cuotas", cl.numeroCuotas)}
-      ${stat("Cuotas pendientes", cl.calc.cuotasPendientes, cl.calc.cuotasPendientes > 0 ? C.gold : C.green)}
-      ${stat("Interés por período", cop(cl.interes), C.gold)}
+    <div style="font-size:14px;line-height:1.75;color:${C.text};">
+      <div>Prestado <b>${cop(cl.montoPrestado)}</b> → Total a pagar <b>${cop(cl.calc.totalPagar)}</b></div>
+      <div>Cuota <b style="color:${C.green};">${cop(cl.valorCuota)}</b> · ${cl.numeroCuotas} cuota${cl.numeroCuotas === 1 ? "" : "s"} · <span style="color:${cl.calc.cuotasPendientes > 0 ? C.goldText : C.green};font-weight:700;">${cl.calc.cuotasPendientes} pendiente${cl.calc.cuotasPendientes === 1 ? "" : "s"}</span></div>
+      ${cl.interes ? `<div>Interés por período <b style="color:${C.goldText};">${cop(cl.interes)}</b></div>` : ""}
+      <div style="font-size:12.5px;color:${C.muted};">Desde ${fechaCorta(cl.fechaInicio)}${textoHace(diasDesdeISO(cl.fechaInicio)) ? " · " + textoHace(diasDesdeISO(cl.fechaInicio)) : ""}${cl.telefono ? " · 📞 " + esc(cl.telefono) : ""}</div>
     </div>
-    ${cl.telefono ? `<div style="margin-top:14px;font-size:12.5px;color:${C.muted};">📞 ${esc(cl.telefono)}</div>` : ""}
-    <div style="margin-top:16px;padding-top:16px;border-top:1px solid ${C.border};">
+    <div style="margin-top:12px;padding-top:12px;border-top:1px solid ${C.border};">
       ${!ui.editPrestamo
         ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <button onclick="toggleEditPrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">Editar datos del préstamo</button>
-            <button onclick="abrirEstadoCuenta('${cl.id}')" style="background:${C.surface2};color:${C.text};border:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">🧾 Estado de cuenta</button>
-            ${(cl.calc.cuotasPendientes > 0 && cl.calc.capitalAdeudado > 0) ? `<button onclick="cobrarWhatsApp('${cl.id}')" style="background:#E3F8EA;color:#1DA851;border:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">💬 Cobrar por WhatsApp</button>` : ""}
-            ${(cl.calc.cuotasPendientes === 0 || cl.calc.capitalAdeudado <= 0) ? `<button onclick="cancelarCliente('${cl.id}')" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✓ Marcar como cancelado</button>` : ""}
+            <button onclick="toggleEditPrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✎ Editar</button>
+            <button onclick="abrirEstadoCuenta('${cl.id}')" style="background:${C.surface2};color:${C.text};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">🧾 Estado</button>
+            ${(cl.calc.cuotasPendientes > 0 && cl.calc.capitalAdeudado > 0) ? `<button onclick="cobrarWhatsApp('${cl.id}')" style="background:#E3F8EA;color:#1DA851;border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">💬 Cobrar</button>` : ""}
+            ${(cl.calc.cuotasPendientes === 0 || cl.calc.capitalAdeudado <= 0) ? `<button onclick="cancelarCliente('${cl.id}')" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✓ Cancelado</button>` : ""}
           </div>`
         : `<div style="display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Nombre</span>${inputHtml("f-p-nombre", "", 'value="' + esc(cl.nombre) + '"')}</div>
@@ -1609,67 +1640,235 @@ function renderClientes() {
             <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">N° de cuotas</span>${inputHtml("f-p-ncuotas", "", 'inputmode="numeric" value="' + cl.numeroCuotas + '"')}</div>
             <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Próxima fecha pago</span>${inputHtml("f-p-proxima", "", 'type="date" value="' + cl.proximaFechaPago + '"' + (fechaEditable(cl) ? "" : ' disabled style="opacity:.6"'))}</div>
             ${fechaEditable(cl) ? "" : `<div style="font-size:11.5px;color:${C.muted};line-height:1.4;margin-top:-4px;">La calcula la app. Si te equivocaste, corrige el Periodo de pago o la fecha del préstamo.</div>`}
-            ${(() => { const mv = state.movimientos.find((x) => x.id === cl.movId); return mv ? `<div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Salió por</span>${selectMedioPago("f-p-medio", mv.medioPago || "efectivo")}</div>` : ""; })()}
-            <button onclick="savePrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;align-self:flex-start;">Listo</button>
+            ${(() => {
+              const movs = [cl.movId, cl.movId2].map((id) => state.movimientos.find((x) => x.id === id)).filter(Boolean);
+              if (!movs.length) return "";
+              const efe = movs.filter((m) => (m.medioPago || "efectivo") === "efectivo").reduce((t, m) => t + (m.gasto || 0), 0);
+              const tra = movs.filter((m) => m.medioPago === "transferencia").reduce((t, m) => t + (m.gasto || 0), 0);
+              return `<div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Entregué en efectivo</span>${inputHtml("f-p-efe", "0", 'inputmode="numeric" value="' + (efe || "") + '"')}</div>
+              <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Entregué por transferencia</span>${inputHtml("f-p-tra", "0", 'inputmode="numeric" value="' + (tra || "") + '"')}</div>`;
+            })()}
+            <button onclick="savePrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;align-self:flex-start;">Listo</button>
           </div>`}
     </div>`, "margin-bottom:20px;");
 
-  // Capital — calendario de cuotas: una fila por cuota con su fecha de
-  // vencimiento y su estado (pagada / parcial / vencida / pendiente).
-  // Los pagos se reparten solos, empezando por la cuota más antigua.
-  const cal = calendarioCuotas(cl);
-  html += `${seccion("Cuotas del préstamo")}
-    <div style="background:${C.surface};border-radius:18px;overflow:hidden;margin-bottom:14px;">
-    <div style="display:grid;grid-template-columns:.45fr .8fr .9fr 1.5fr;padding:11px 12px;font-size:12px;font-weight:600;color:${C.muted};border-bottom:1px solid ${C.border};">
-      <div>Cuota</div><div>Vence</div><div>Pagado</div><div>Estado</div></div>`;
+  html += renderHistorial(cl);
+  html += renderRegistrarPago(cl);
+  return html;
+}
+
+// ---------- Historial único del cliente ----------
+// Una sola lista con cuotas, intereses y pagos. Cada fila muestra con un ícono si se pagó
+// en efectivo (💵) o por transferencia (🏦). Al tocar una fila se ve el detalle del pago
+// y desde ahí se edita o se borra.
+const _porFecha = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+function clavePago(p) { return p.grupoId || p.id; }
+function iconosMedio(lista) {
+  const s = new Set(lista.map((m) => (m === "transferencia" ? "transferencia" : "efectivo")));
+  return (s.has("efectivo") ? "💵" : "") + (s.has("transferencia") ? "🏦" : "");
+}
+// A qué cuota va cada pago a capital (se reparte en orden, igual que el calendario).
+function repartoCapital(cl, cal) {
+  const pagos = [...cl.cuotasCapital].sort((a, b) => _porFecha(a.fecha, b.fecha));
+  let i = 0, resto = pagos.length ? pagos[0].monto : 0;
+  const tomar = (cant) => {
+    const seg = [];
+    let falta = cant;
+    while (falta > 0 && i < pagos.length) {
+      const usar = Math.min(falta, resto);
+      if (usar > 0) seg.push({ p: pagos[i], monto: usar });
+      falta -= usar; resto -= usar;
+      if (resto <= 0) { i++; resto = i < pagos.length ? pagos[i].monto : 0; }
+    }
+    return seg;
+  };
+  const porCuota = new Map();
+  cal.filas.forEach((f) => porCuota.set(f.n, tomar(f.abono)));
+  return { porCuota, favor: tomar(Infinity) };
+}
+// Qué pagos de interés cubren cada período (igual que periodosCubiertos).
+function repartoInteres(cl) {
+  const mapa = new Map(), usados = new Set();
+  const add = (fecha, p) => { if (!mapa.has(fecha)) mapa.set(fecha, []); mapa.get(fecha).push(p); usados.add(p.id); };
+  const viejos = cl.cuotasInteres.filter((p) => p.refCuota && !p.periodo).sort((a, b) => _porFecha(a.fecha, b.fecha));
+  secuenciaFechas(cl, cl.periodosCorridos || 0).forEach((f, i) => { if (viejos[i]) add(f, viejos[i]); });
+  cl.cuotasInteres.filter((p) => p.periodo).forEach((p) => add(p.periodo, p));
+  return { mapa, sueltos: cl.cuotasInteres.filter((p) => !usados.has(p.id)) };
+}
+function filasHistorial(cl, cal) {
+  const cap = repartoCapital(cl, cal);
+  const int = repartoInteres(cl);
+  const filas = [];
   cal.mezcla.forEach((f) => {
-    if (f.tipo === "intpend") {
-      html += `<div style="display:grid;grid-template-columns:.45fr .8fr .9fr 1.5fr;padding:11px 12px;font-size:12.5px;border-bottom:1px solid ${C.surface2};align-items:start;background:${C.redSoft};">
-      <div style="color:${C.goldText};font-weight:700;padding-top:2px;">Int.</div>
-      <div style="padding-top:2px;">${dm(f.fecha)}</div>
-      <div style="font-variant-numeric:tabular-nums;color:${C.red};"><div style="font-size:10.5px;font-weight:600;opacity:.85;">Debe</div>${cop(f.interes)}</div>
-      <div style="color:${C.red};font-weight:700;">Interés pendiente</div>
-    </div>`;
-      return;
-    }
-    if (f.tipo === "int") {
-      html += `<div style="display:grid;grid-template-columns:.45fr .8fr .9fr 1.5fr;padding:11px 12px;font-size:12.5px;border-bottom:1px solid ${C.surface2};align-items:center;">
-      <div style="color:${C.goldText};font-weight:700;">Int.</div>
-      <div>${dm(f.fecha)}</div>
-      <div style="font-variant-numeric:tabular-nums;color:${C.goldText};">${f.interes ? cop(f.interes) : "$ -"}</div>
-      <div style="color:${C.goldText};font-weight:700;">Interés pagado</div>
-    </div>`;
-      return;
-    }
+    if (f.tipo === "cuota") filas.push({ k: "c" + f.n, tipo: "cuota", fecha: f.fecha, f, segs: cap.porCuota.get(f.n) || [] });
+    else if (f.tipo === "int") filas.push({ k: "i" + f.fecha, tipo: "int", fecha: f.fecha, interes: f.interes, pagos: int.mapa.get(f.fecha) || [] });
+    else filas.push({ k: "p" + f.fecha, tipo: "intpend", fecha: f.fecha, interes: f.interes });
+  });
+  (cl.interesesAnulados || []).filter((a) => a && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha)).forEach((a) => {
+    filas.push({ k: "n" + a.fecha, tipo: "nocobrado", fecha: a.fecha, monto: Number(a.monto) || 0, cuando: a.cuando });
+  });
+  const sueltos = [];
+  int.sueltos.forEach((p) => {
+    const gk = clavePago(p);
+    let g = sueltos.find((x) => x.gk === gk);
+    if (!g) { g = { gk, fecha: p.fecha, pagos: [] }; sueltos.push(g); }
+    g.pagos.push(p);
+  });
+  sueltos.forEach((g) => filas.push({ k: "s" + g.gk, tipo: "int", suelto: true, fecha: g.fecha, interes: g.pagos.reduce((t, p) => t + p.monto, 0), pagos: g.pagos }));
+  if (cap.favor.length) filas.push({ k: "favor", tipo: "favor", fecha: "9999-12-31", segs: cap.favor, monto: cap.favor.reduce((t, x) => t + x.monto, 0) });
+  return filas.sort((a, b) => _porFecha(a.fecha, b.fecha));
+}
+function toggleFila(k) { ui.filaAbierta = ui.filaAbierta === k ? null : k; render(); }
+
+function filaHistorial(cl, r, cols) {
+  let c1 = "", c2 = r.tipo === "favor" ? "" : dm(r.fecha), c3 = "", c4 = "", bg = "", clic = true;
+  if (r.tipo === "cuota") {
+    const f = r.f;
     let estado, col;
     if (f.completa) { estado = f.tardio ? "Pagada · con atraso" : "Pagada"; col = C.green; }
     else if (f.parcial) { estado = `Parcial · falta ${cop(f.saldo)}`; col = f.vencida ? C.red : C.goldText; }
-    else if (f.vencida) { estado = `Vencida`; col = C.red; }
+    else if (f.vencida) { estado = "Vencida"; col = C.red; }
     else { estado = "Pendiente"; col = C.muted; }
-    html += `<div style="display:grid;grid-template-columns:.45fr .8fr .9fr 1.5fr;padding:11px 12px;font-size:12.5px;border-bottom:1px solid ${C.surface2};align-items:center;">
-      <div style="color:${C.muted};font-weight:700;">${f.n}</div>
-      <div>${dm(f.fecha)}</div>
-      <div style="font-variant-numeric:tabular-nums;color:${f.abono ? C.green : C.muted};">${f.abono ? cop(f.abono) : "$ -"}</div>
-      <div style="color:${col};font-weight:${f.completa ? 500 : 700};">${estado}</div>
-    </div>`;
-  });
-  if (!cal.filas.length) html += `<div style="padding:12px;font-size:13px;color:${C.muted};">Pon la fecha del préstamo para ver las cuotas.</div>`;
-  if (cal.aFavor > 0) html += `<div style="padding:11px 12px;font-size:12.5px;color:${C.goldText};font-weight:700;">A favor (pagado de más): ${cop(cal.aFavor)}</div>`;
-  const capAbonado = cl.cuotasCapital.reduce((t, x) => t + x.monto, 0);
-  html += `<div style="display:flex;gap:12px;padding:11px 12px;font-size:12.5px;color:${C.muted};">
-    <div style="flex:1;">Capital abonado: <b style="color:${C.green};">${cop(capAbonado)}</b></div>
-    <div style="flex:1;">Falta por pagar: <b style="color:${C.text};">${cop(Math.max(cl.calc.capitalAdeudado, 0))}</b></div>
-  </div>`;
-  if (cal.auto) html += `<div style="padding:0 12px 12px;font-size:12.5px;color:${C.muted};">Interés pendiente: <b style="color:${(cl.calc.interesPendiente || 0) > 0 ? C.red : C.goldText};">${cop(cl.calc.interesPendiente || 0)}</b>${cal.pendientes.length ? ` · ${cal.pendientes.length} ${cal.pendientes.length === 1 ? "período" : "períodos"}` : ""}</div>`;
-  html += `</div>`;
-
-  if (!ui.showAddPagoCap) {
-    html += ghostBtn("+ Registrar pago a capital", "toggleAddPagoCap()");
+    c1 = `<span style="color:${C.muted};font-weight:700;">${f.n}</span>`;
+    c3 = `<div style="font-variant-numeric:tabular-nums;color:${f.abono ? C.green : C.muted};">${f.abono ? cop(f.abono) : "$ -"}</div><div style="font-size:12px;color:${col};font-weight:${f.completa ? 500 : 700};">${estado}</div>`;
+    c4 = iconosMedio(r.segs.map((x) => x.p.medioPago || "efectivo"));
+    clic = r.segs.length > 0;
+  } else if (r.tipo === "int") {
+    c1 = `<span style="color:${C.goldText};font-weight:700;">Int.</span>`;
+    c3 = `<div style="font-variant-numeric:tabular-nums;color:${C.goldText};">${r.interes ? cop(r.interes) : "$ -"}</div><div style="font-size:12px;color:${C.goldText};font-weight:700;">Interés pagado</div>`;
+    c4 = iconosMedio(r.pagos.map((p) => p.medioPago || "efectivo"));
+    clic = r.pagos.length > 0;
+  } else if (r.tipo === "intpend") {
+    bg = C.redSoft;
+    c1 = `<span style="color:${C.goldText};font-weight:700;">Int.</span>`;
+    c3 = `<div style="font-variant-numeric:tabular-nums;color:${C.red};">Debe ${cop(r.interes)}</div><div style="font-size:12px;color:${C.red};font-weight:700;">Interés pendiente</div>`;
+  } else if (r.tipo === "nocobrado") {
+    bg = C.surface2;
+    c1 = `<span style="color:${C.muted};font-weight:700;">Int.</span>`;
+    c3 = `<div style="font-variant-numeric:tabular-nums;color:${C.muted};">${cop(r.monto)}</div><div style="font-size:12px;color:${C.muted};font-weight:700;">No cobrado</div>`;
   } else {
+    c1 = `<span style="color:${C.goldText};font-weight:700;">+</span>`;
+    c3 = `<div style="font-variant-numeric:tabular-nums;color:${C.goldText};">${cop(r.monto)}</div><div style="font-size:12px;color:${C.goldText};font-weight:700;">A favor (pagado de más)</div>`;
+    c4 = iconosMedio(r.segs.map((x) => x.p.medioPago || "efectivo"));
+  }
+  const abierta = ui.filaAbierta === r.k;
+  return `<div ${clic ? `onclick="toggleFila('${r.k}')"` : ""} style="display:grid;grid-template-columns:${cols};gap:6px;padding:10px 12px;font-size:13px;border-bottom:1px solid ${C.surface2};align-items:center;${bg ? "background:" + bg + ";" : ""}${clic ? "cursor:pointer;" : ""}">
+      <div>${c1}</div><div>${c2}</div><div style="min-width:0;">${c3}</div>
+      <div style="text-align:right;font-size:14px;color:${C.muted};">${c4 || (clic ? (abierta ? "⌃" : "›") : "")}</div>
+    </div>${abierta ? detalleFila(cl, r) : ""}`;
+}
+
+function detalleFila(cl, r) {
+  let inner = "";
+  const vistos = new Set();
+  if (r.tipo === "cuota" || r.tipo === "favor") {
+    r.segs.forEach((x) => { const gk = clavePago(x.p); if (vistos.has(gk)) return; vistos.add(gk); inner += detalleGrupoCap(cl, gk); });
+  } else if (r.tipo === "int") {
+    r.pagos.forEach((p) => { const gk = clavePago(p); if (vistos.has(gk)) return; vistos.add(gk); inner += detalleGrupoInt(cl, gk); });
+  } else if (r.tipo === "intpend") {
+    inner = `<div style="font-size:13px;color:${C.text};margin-bottom:8px;">Debe <b style="color:${C.red};">${cop(r.interes)}</b> de interés del ${dm(r.fecha)}.</div>${ghostBtn("Registrar pago de este interés", "abrirPago('interes')")}`;
+  } else if (r.tipo === "nocobrado") {
+    inner = `<div style="font-size:13px;color:${C.text};margin-bottom:8px;">Pagó con atraso y no se cobró este interés${/^\d{4}-\d{2}-\d{2}$/.test(r.cuando || "") ? " (anotado el " + fechaCorta(r.cuando) + ")" : ""}.</div>
+      <button onclick="cobrarInteresDeNuevo('${cl.id}','${r.fecha}')" style="background:${C.surface};color:${C.text};border:1.5px solid ${C.border};border-radius:999px;padding:8px 14px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">Volver a cobrar</button>`;
+  }
+  return `<div style="padding:10px 12px 12px;background:${C.surface2};border-bottom:1px solid ${C.border};">${inner}</div>`;
+}
+
+// Un pago a capital (puede tener efectivo + transferencia): vista y edición
+function detalleGrupoCap(cl, gk) {
+  const partes = partesPago(cl, gk);
+  if (!partes.length) return "";
+  const fecha = partes[0].fecha;
+  const total = partes.reduce((s, p) => s + p.monto, 0);
+  if (ui.editPagoCapId === gk) {
+    return `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;">
+      ${campoEdit("Fecha en que pagó", inputHtml("f-epc-fecha-" + gk, "", 'type="date" value="' + fecha + '"'))}
+      ${partes.map((p) => `<div style="display:flex;gap:8px;">${campoEdit("Monto", inputHtml("f-epc-monto-" + p.id, "Monto", 'inputmode="numeric" value="' + p.monto + '"'))}${campoEdit("Pagó por", selectMedioPago("f-epc-medio-" + p.id, p.medioPago || "efectivo"))}</div>`).join("")}
+      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "savePagoCap('" + cl.id + "','" + gk + "')")}${ghostBtn("Cancelar", "toggleEditPagoCap('" + gk + "')", false)}</div>
+    </div>`;
+  }
+  const detalle = partes[0].detalle;
+  const ajustes = partes.flatMap((p) => p.ajustes || []);
+  const ult = ajustes.length ? ajustes[ajustes.length - 1] : null;
+  return `<div style="display:grid;grid-template-columns:1fr 26px 26px;align-items:center;gap:4px;margin-bottom:6px;">
+    <div style="min-width:0;">
+      <div style="font-size:13px;">Pago a capital · <b>${fechaCorta(fecha)}</b> · <span style="color:${C.green};font-weight:700;font-variant-numeric:tabular-nums;">${cop(total)}</span></div>
+      <div style="font-size:12px;color:${C.muted};margin-top:2px;">${partes.map((p) => cop(p.monto) + " " + medioTexto(p.medioPago).toLowerCase()).join(" + ")}${detalle ? " · " + esc(detalle) : ""}</div>
+      ${ult ? `<div style="font-size:11px;color:${C.goldText};margin-top:2px;">Corregido el ${fechaCorta(ult.cuando)} (${esc(ult.texto)})</div>` : ""}
+    </div>
+    <button onclick="toggleEditPagoCap('${gk}')" aria-label="Editar" style="background:none;border:none;color:${C.gold};cursor:pointer;font-size:15px;">✎</button>
+    <button onclick="removePagoCap('${cl.id}','${gk}')" aria-label="Borrar" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:17px;">×</button>
+  </div>`;
+}
+// Un pago de interés (también puede ser efectivo + transferencia)
+function detalleGrupoInt(cl, gk) {
+  const partes = cl.cuotasInteres.filter((p) => clavePago(p) === gk);
+  if (!partes.length) return "";
+  const fecha = partes[0].fecha;
+  const total = partes.reduce((s, p) => s + p.monto, 0);
+  const periodo = partes[0].periodo || (partes[0].refCuota && partes[0].refCuota.fecha) || "";
+  if (ui.editPagoIntId === gk) {
+    const verPeriodo = !(partes[0].refCuota && !partes[0].periodo);
+    return `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;">
+      ${campoEdit("Fecha en que pagó", inputHtml("f-epi-fecha-" + gk, "", 'type="date" value="' + fecha + '"'))}
+      ${partes.map((p) => `<div style="display:flex;gap:8px;">${campoEdit("Monto", inputHtml("f-epi-monto-" + p.id, "Monto", 'inputmode="numeric" value="' + p.monto + '"'))}${campoEdit("Pagó por", selectMedioPago("f-epi-medio-" + p.id, p.medioPago || "efectivo"))}</div>`).join("")}
+      ${verPeriodo ? campoEdit("Período que cubre", inputHtml("f-epi-periodo-" + gk, "", 'type="date" value="' + (partes[0].periodo || "") + '"')) : ""}
+      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "savePagoInt('" + cl.id + "','" + gk + "')")}${ghostBtn("Cancelar", "toggleEditPagoInt('" + gk + "')", false)}</div>
+    </div>`;
+  }
+  const ajustes = partes.flatMap((p) => p.ajustes || []);
+  const ult = ajustes.length ? ajustes[ajustes.length - 1] : null;
+  return `<div style="display:grid;grid-template-columns:1fr 26px 26px;align-items:center;gap:4px;margin-bottom:6px;">
+    <div style="min-width:0;">
+      <div style="font-size:13px;">Pago de interés · <b>${fechaCorta(fecha)}</b> · <span style="color:${C.goldText};font-weight:700;font-variant-numeric:tabular-nums;">${cop(total)}</span></div>
+      <div style="font-size:12px;color:${C.muted};margin-top:2px;">${partes.map((p) => cop(p.monto) + " " + medioTexto(p.medioPago).toLowerCase()).join(" + ")}${periodo ? " · cubre el período del " + dm(periodo) : ""}</div>
+      ${ult ? `<div style="font-size:11px;color:${C.goldText};margin-top:2px;">Corregido el ${fechaCorta(ult.cuando)} (${esc(ult.texto)})</div>` : ""}
+    </div>
+    <button onclick="toggleEditPagoInt('${gk}')" aria-label="Editar" style="background:none;border:none;color:${C.goldText};cursor:pointer;font-size:15px;">✎</button>
+    <button onclick="removePagoInt('${cl.id}','${gk}')" aria-label="Borrar" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:17px;">×</button>
+  </div>`;
+}
+
+function renderHistorial(cl) {
+  const cal = calendarioCuotas(cl);
+  const filas = filasHistorial(cl, cal);
+  const cols = "36px 48px 1fr 34px";
+  let html = `${seccion("Historial", null, "margin-top:4px;")}
+    <div style="background:${C.surface};border-radius:18px;overflow:hidden;margin-bottom:12px;">
+    <div style="display:grid;grid-template-columns:${cols};gap:6px;padding:10px 12px;font-size:12px;font-weight:600;color:${C.muted};border-bottom:1px solid ${C.border};"><div>Tipo</div><div>Vence</div><div>Pagado · estado</div><div></div></div>`;
+  filas.forEach((r) => { html += filaHistorial(cl, r, cols); });
+  if (!cal.filas.length) html += `<div style="padding:12px;font-size:13px;color:${C.muted};">Pon la fecha del préstamo para ver las cuotas.</div>`;
+  const capAbonado = cl.cuotasCapital.reduce((t, x) => t + x.monto, 0);
+  const intPagado = cl.cuotasInteres.reduce((t, x) => t + x.monto, 0);
+  html += `<div style="padding:10px 12px;font-size:12px;color:${C.muted};line-height:1.7;">Capital abonado <b style="color:${C.green};">${cop(capAbonado)}</b> · Falta por pagar <b style="color:${C.text};">${cop(Math.max(cl.calc.capitalAdeudado, 0))}</b>${cl.cuotasInteres.length ? ` · Interés pagado <b style="color:${C.goldText};">${cop(intPagado)}</b>` : ""}<br>💵 efectivo · 🏦 transferencia · toca una fila para ver el detalle</div>
+  </div>`;
+  return html;
+}
+
+// ---------- Registrar pago (capital o interés, en un solo botón) ----------
+function abrirPago(t) {
+  const cl = state.clientes.find((c) => c.id === ui.selectedCliente);
+  if (t === "auto") t = cl && (calendarioCuotas(cl).pendientes || []).length ? "interes" : "capital";
+  ui.showAddPagoCap = t === "capital";
+  ui.showAddPagoInt = t === "interes";
+  render();
+  setTimeout(() => { const el = document.getElementById("form-pago"); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); }, 60);
+}
+function cerrarPago() { ui.showAddPagoCap = false; ui.showAddPagoInt = false; render(); }
+function renderRegistrarPago(cl) {
+  if (!ui.showAddPagoCap && !ui.showAddPagoInt) return ghostBtn("+ Registrar pago", "abrirPago('auto')");
+  const cal = calendarioCuotas(cl);
+  const esInt = !!ui.showAddPagoInt;
+  const chip = (activo) => `flex:1;background:${activo ? C.gold : C.surface2};color:${activo ? C.bg : C.text};border:none;border-radius:999px;padding:10px 12px;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;`;
+  const selector = `<div style="display:flex;gap:8px;margin-bottom:12px;">
+    <button onclick="abrirPago('capital')" style="${chip(!esInt)}">Cuota (capital)</button>
+    <button onclick="abrirPago('interes')" style="${chip(esInt)}">Interés</button></div>`;
+  let form;
+  if (!esInt) {
     const sig = cal.filas.find((f) => !f.completa);
     const pend = cal.filas.filter((f) => !f.completa && (f.vencida || f === sig));
     const sugerido = sig ? sig.saldo : 0;
-    html += card(`<div style="display:flex;flex-direction:column;gap:10px;">
+    form = `<div style="display:flex;flex-direction:column;gap:10px;">
       ${pend.length ? `<div style="background:${C.surface2};border-radius:12px;padding:10px 12px;font-size:12.5px;">
         <div style="font-weight:700;margin-bottom:4px;">Cuotas pendientes</div>
         ${pend.map((f) => `<div style="display:flex;justify-content:space-between;gap:8px;color:${f.vencida ? C.red : C.text};"><span>${dm(f.fecha)} · ${f.vencida ? "vencida" : "próxima"}</span><b>${cop(f.saldo)}</b></div>`).join("")}
@@ -1680,114 +1879,24 @@ function renderClientes() {
         ${campoEdit("Transferencia", inputHtml("f-pc-tra", "0", 'inputmode="numeric" oninput="actualizarVistaPago()"'))}
       </div>
       <div id="pc-preview" style="background:${C.greenSoft};border-radius:12px;padding:10px 12px;">${vistaPagoHtml(cl, sugerido, 0)}</div>
-      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitPagoCap()")}${ghostBtn("Cancelar", "toggleAddPagoCap()", false)}</div>
-    </div>`);
-  }
-
-  // Historial de pagos a capital (un pago puede tener efectivo + transferencia)
-  const grupos = [];
-  [...cl.cuotasCapital].sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0)).forEach((p) => {
-    const gk = p.grupoId || p.id;
-    let g = grupos.find((x) => x.gk === gk);
-    if (!g) { g = { gk, fecha: p.fecha, partes: [] }; grupos.push(g); }
-    g.partes.push(p);
-  });
-  html += `${seccion("Pagos registrados a capital", null, "margin-top:22px;")}
-    <div style="background:${C.surface};border-radius:18px;overflow:hidden;margin-bottom:14px;">`;
-  if (!grupos.length) html += `<div style="padding:12px 14px;font-size:13px;color:${C.muted};">Sin pagos registrados.</div>`;
-  grupos.forEach((g) => {
-    const total = g.partes.reduce((s, p) => s + p.monto, 0);
-    if (ui.editPagoCapId === g.gk) {
-      html += `<div style="padding:10px;border-bottom:1px solid ${C.surface2};background:${C.surface2};">
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          ${campoEdit("Fecha en que pagó", inputHtml("f-epc-fecha-" + g.gk, "", 'type="date" value="' + g.fecha + '"'))}
-          ${g.partes.map((p) => `<div style="display:flex;gap:8px;">${campoEdit("Monto", inputHtml("f-epc-monto-" + p.id, "Monto", 'inputmode="numeric" value="' + p.monto + '"'))}${campoEdit("Pagó por", selectMedioPago("f-epc-medio-" + p.id, p.medioPago || "efectivo"))}</div>`).join("")}
-          <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "savePagoCap('" + cl.id + "','" + g.gk + "')")}${ghostBtn("Cancelar", "toggleEditPagoCap('" + g.gk + "')", false)}</div>
-        </div>
-      </div>`;
-    } else {
-      const detalle = g.partes[0].detalle;
-      const ajustes = g.partes.flatMap((p) => p.ajustes || []);
-      const ult = ajustes.length ? ajustes[ajustes.length - 1] : null;
-      html += `<div style="display:grid;grid-template-columns:1fr 22px 22px;padding:11px 12px;border-bottom:1px solid ${C.surface2};align-items:center;gap:4px;">
-        <div style="min-width:0;">
-          <div style="font-size:13px;"><b>${fechaCorta(g.fecha)}</b> · <span style="color:${C.green};font-weight:700;font-variant-numeric:tabular-nums;">${cop(total)}</span></div>
-          <div style="font-size:12px;color:${C.muted};margin-top:2px;">${g.partes.map((p) => cop(p.monto) + " " + medioTexto(p.medioPago).toLowerCase()).join(" + ")}${detalle ? " · " + esc(detalle) : ""}</div>
-          ${ult ? `<div style="font-size:11px;color:${C.goldText};margin-top:2px;">Corregido el ${fechaCorta(ult.cuando)} (${esc(ult.texto)})</div>` : ""}
-        </div>
-        <button onclick="toggleEditPagoCap('${g.gk}')" style="background:none;border:none;color:${C.gold};cursor:pointer;font-size:13px;">✎</button>
-        <button onclick="removePagoCap('${cl.id}','${g.gk}')" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:15px;">×</button>
-      </div>`;
-    }
-  });
-  html += `</div>`;
-
-  // Interes
-  // Intereses de mora automáticos (fechas extra después de la última cuota)
-  const mora = interesesMora(cl);
-  const fechasPagadas = new Set(cl.cuotasInteres.map((p) => p.fecha));
-  const moraPendiente = moraAutomatica(cl) ? mora : mora.filter((x) => !fechasPagadas.has(x.fecha));
-
-  html += `${seccion("Pagos de interés", null, "margin-top:22px;")}
-    <div style="background:${C.surface};border-radius:18px;overflow:hidden;margin-bottom:14px;">
-    <div style="display:grid;grid-template-columns:1fr 1fr 22px 22px;padding:11px 14px;font-size:12px;font-weight:600;color:${C.muted};border-bottom:1px solid ${C.border};">
-      <div>Fecha</div><div>Monto</div><div></div><div></div></div>`;
-  if (!cl.cuotasInteres.length && !moraPendiente.length) html += `<div style="padding:12px 14px;font-size:13px;color:${C.muted};">Sin pagos registrados.</div>`;
-  // Mostrar intereses de mora pendientes
-  moraPendiente.forEach((x) => {
-    html += `<div style="display:grid;grid-template-columns:1fr 1fr 22px 22px;padding:11px 14px;font-size:13.5px;border-bottom:1px solid ${C.surface2};align-items:center;">
-      <div>${fechaCorta(x.fecha)}</div>
-      <div style="font-variant-numeric:tabular-nums;color:${C.red};">${cop(x.monto)}<div style="font-size:11px;color:${C.red};font-weight:600;opacity:.8;">⏳ Pendiente · ${diasEntreISO(x.fecha, hoyISO())} d</div></div>
-      <div></div>
-      <button onclick="registrarMora('${cl.id}','${x.fecha}',${x.monto})" title="Registrar como pagado" style="background:none;border:none;color:${C.green};cursor:pointer;font-size:15px;">✓</button>
+      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitPagoCap()")}${ghostBtn("Cancelar", "cerrarPago()", false)}</div>
     </div>`;
-  });
-  cl.cuotasInteres.forEach((p) => {
-    if (ui.editPagoIntId === p.id) {
-      html += `<div style="padding:10px 14px;border-bottom:1px solid ${C.surface2};background:${C.surface2};">
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <div style="display:flex;gap:8px;">${inputHtml("f-epi-fecha-" + p.id, "", 'type="date" value="' + p.fecha + '"')}${inputHtml("f-epi-monto-" + p.id, "Monto", 'inputmode="numeric" value="' + p.monto + '"')}</div>
-          ${p.refCuota && !p.periodo ? "" : campoEdit("Período que cubre", inputHtml("f-epi-periodo-" + p.id, "", 'type="date" value="' + (p.periodo || "") + '"'))}
-          ${selectMedioPago("f-epi-medio-" + p.id, p.medioPago || "efectivo")}
-          <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "savePagoInt('" + cl.id + "','" + p.id + "')")}${ghostBtn("Cancelar", "toggleEditPagoInt('" + p.id + "')", false)}</div>
-        </div>
-      </div>`;
-    } else {
-      const refTag = p.periodo ? `<div style="font-size:11px;color:${C.goldText};font-weight:600;margin-top:2px;">Cubre el período del ${dm(p.periodo)}</div>`
-        : (p.refCuota ? `<div style="font-size:11px;color:${C.goldText};font-weight:600;margin-top:2px;">Cubre el período del ${dm(p.refCuota.fecha)}</div>` : "");
-      html += `<div style="display:grid;grid-template-columns:1fr 1fr 22px 22px;padding:11px 14px;font-size:13.5px;border-bottom:1px solid ${C.surface2};align-items:center;">
-        <div>${fechaCorta(p.fecha)}</div>
-        <div style="font-variant-numeric:tabular-nums;color:${C.goldText};">${cop(p.monto)}<div style="font-size:11px;color:${C.muted};font-weight:400;">${medioTexto(p.medioPago)}${p.ajustes && p.ajustes.length ? " · corregido" : ""}</div>${refTag}</div>
-        <button onclick="toggleEditPagoInt('${p.id}')" style="background:none;border:none;color:${C.goldText};cursor:pointer;font-size:13px;">✎</button>
-        <button onclick="removePagoInt('${cl.id}','${p.id}')" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:15px;">×</button>
-      </div>`;
-    }
-  });
-  if (cl.cuotasInteres.length) html += `<div style="padding:11px 14px;font-size:12.5px;color:${C.muted};">Interés pagado en total: <b style="color:${C.goldText};">${cop(cl.cuotasInteres.reduce((t, x) => t + x.monto, 0))}</b></div>`;
-  html += `</div>`;
-  const noCobrados = (cl.interesesAnulados || []).filter((a) => a && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha));
-  if (noCobrados.length) {
-    html += `${seccion("Intereses no cobrados", null, "margin-top:6px;")}
-    <div style="background:${C.surface};border-radius:18px;overflow:hidden;margin-bottom:14px;">
-      ${noCobrados.map((a) => `<div style="display:grid;grid-template-columns:1fr auto;gap:8px;padding:11px 14px;border-bottom:1px solid ${C.surface2};align-items:center;">
-        <div><div style="font-size:13.5px;"><b>${fechaCorta(a.fecha)}</b> · <span style="color:${C.muted};font-variant-numeric:tabular-nums;">${cop(Number(a.monto) || 0)}</span></div>
-        <div style="font-size:11.5px;color:${C.muted};margin-top:2px;">Pagó con atraso · anotado el ${fechaCorta(/^\d{4}-\d{2}-\d{2}$/.test(a.cuando || "") ? a.cuando : "")}</div></div>
-        <button onclick="cobrarInteresDeNuevo('${cl.id}','${a.fecha}')" style="background:${C.surface2};color:${C.text};border:none;border-radius:999px;padding:6px 10px;font-weight:700;font-size:11.5px;font-family:inherit;cursor:pointer;">Volver a cobrar</button>
-      </div>`).join("")}
-    </div>`;
-  }
-  if (!ui.showAddPagoInt) {
-    html += ghostBtn("+ Registrar pago de interés", "toggleAddPagoInt()");
   } else {
-    html += card(`<div style="display:flex;flex-direction:column;gap:10px;">
-      <div style="display:flex;gap:10px;">${inputHtml("f-pi-fecha", "", 'type="date" value="' + hoyISO() + '"')}${inputHtml("f-pi-monto", "Monto", 'inputmode="numeric"' + ((cal.pendientes && cal.pendientes[0] ? cal.pendientes[0].interes : cl.interes) ? ' value="' + (cal.pendientes && cal.pendientes[0] ? cal.pendientes[0].interes : cl.interes) + '"' : ""))}</div>
-      <div><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">¿Qué período cubre este interés?</div>${inputHtml("f-pi-periodo", "", 'type="date" value="' + ((cal.pendientes && cal.pendientes[0] ? cal.pendientes[0] : (cal.filas.find((f) => !f.completa) || {})).fecha || "") + '"')}</div>
-      ${selectMedioPago("f-pi-medio", "efectivo")}
-      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitPagoInt()")}${ghostBtn("Cancelar", "toggleAddPagoInt()", false)}</div>
-    </div>`);
+    const pend0 = cal.pendientes && cal.pendientes[0];
+    const sugerido = pend0 ? pend0.interes : (cl.interes || 0);
+    const perSug = (pend0 || cal.filas.find((f) => !f.completa) || {}).fecha || "";
+    form = `<div style="display:flex;flex-direction:column;gap:10px;">
+      ${pend0 ? `<div style="background:${C.redSoft};border-radius:12px;padding:10px 12px;font-size:12.5px;color:${C.red};font-weight:700;">Interés pendiente: ${cop(cl.calc.interesPendiente || 0)}</div>` : ""}
+      <div><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">Fecha en que paga</div>${inputHtml("f-pi-fecha", "", 'type="date" value="' + hoyISO() + '"')}</div>
+      <div style="display:flex;gap:10px;">
+        ${campoEdit("En efectivo", inputHtml("f-pi-efe", "0", 'inputmode="numeric"' + (sugerido ? ' value="' + sugerido + '"' : "")))}
+        ${campoEdit("Transferencia", inputHtml("f-pi-tra", "0", 'inputmode="numeric"'))}
+      </div>
+      <div><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">¿Qué período cubre este interés?</div>${inputHtml("f-pi-periodo", "", 'type="date" value="' + perSug + '"')}</div>
+      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitPagoInt()")}${ghostBtn("Cancelar", "cerrarPago()", false)}</div>
+    </div>`;
   }
-
-  return html;
+  return `<div id="form-pago">${card(selector + form)}</div>`;
 }
 
 // ---------- Fechas para el filtro de la Caja ----------
@@ -2031,7 +2140,6 @@ function render() {
   let body;
   if (ui.tab === "dashboard") body = renderDashboard();
   else if (ui.tab === "clientes") body = renderClientes();
-  else if (ui.tab === "simulador") body = renderSimulador();
   else if (ui.tab === "mas") body = renderMas();
   else body = renderCaja();
 
@@ -2049,14 +2157,11 @@ function render() {
       </div>
     </header>
     <main style="max-width:640px;margin:0 auto;padding:16px 18px 110px;">
-      ${renderAdBanner()}
       ${body}
     </main>
     ${renderTabs()}
     ${renderPapelera()}
     ${renderModalPago()}
-    ${renderPremiumModal()}
-    ${renderVerQr()}
     ${renderEstadoCuenta()}`;
 
   const hdr = document.querySelector("header");
@@ -2073,7 +2178,7 @@ function render() {
   }
 }
 
-// ---------- 9. Premium, prueba gratis, publicidad y Drive -> ver premium.js ----------
+// ---------- 9. Copia de seguridad en Drive -> ver respaldo.js ----------
 
 // ---------- Cierre de caja: conteo de efectivo ----------
 // Compara el efectivo que dice la app con el que cuentas en la mano.
@@ -2142,108 +2247,34 @@ function htmlCuadre() {
 }
 
 // ---------- Pantalla "Más": plan, negocio, medios de pago, copia de seguridad ----------
-function guardarNegocio(v) { state.meta.negocio = String(v || "").trim().slice(0, 40); save(); render(); }
-function textoMedios() {
-  const m = ((state.meta && state.meta.medios) || []).filter((x) => x.numero);
-  if (!m.length) return "";
-  return "\n\nPuedes pagar por:\n" + m.map((x) => "• " + x.nombre + ": " + x.numero).join("\n");
-}
-// Reduce la foto del QR para que no ocupe espacio en el celular
-function reducirImagen(file, max) {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file), img = new Image();
-    img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height));
-      const cv = document.createElement("canvas");
-      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
-      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-      URL.revokeObjectURL(url);
-      resolve(cv.toDataURL("image/png"));
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("img")); };
-    img.src = url;
-  });
-}
-async function cargarQrMedio(input) {
-  const f = input.files && input.files[0];
-  const est = document.getElementById("qr-estado");
-  if (!f) return;
-  try { ui.qrTemp = await reducirImagen(f, 360); if (est) { est.textContent = "QR cargado ✓"; est.style.color = C.green; } }
-  catch (e) { ui.qrTemp = ""; if (est) { est.textContent = "No se pudo leer esa imagen"; est.style.color = C.red; } }
-}
-function agregarMedio() {
-  const nombre = ((document.getElementById("f-medio-nombre") || {}).value || "").trim();
-  const numero = ((document.getElementById("f-medio-numero") || {}).value || "").trim();
-  if (!nombre) { mostrarAviso("Escribe el nombre (ej. Nequi)"); return; }
-  if (!numero && !ui.qrTemp) { mostrarAviso("Escribe el número o agrega el QR"); return; }
-  if (!Array.isArray(state.meta.medios)) state.meta.medios = [];
-  state.meta.medios.push({ id: uid(), nombre: nombre.slice(0, 30), numero: numero.slice(0, 40), qr: ui.qrTemp || "" });
-  ui.qrTemp = "";
-  save(); render();
-  mostrarAviso("Medio de pago guardado");
-}
-function quitarMedio(id) {
-  const m = (state.meta.medios || []).find((x) => x.id === id);
-  if (!m || !confirm("¿Quitar " + m.nombre + "?")) return;
-  state.meta.medios = state.meta.medios.filter((x) => x.id !== id);
-  save(); render();
-}
-function verQr(id) { ui.verQr = id; render(); }
-function cerrarQr() { ui.verQr = null; render(); }
-function renderVerQr() {
-  const m = ui.verQr && ((state.meta && state.meta.medios) || []).find((x) => x.id === ui.verQr);
-  if (!m || !m.qr) return "";
-  return `<div onclick="cerrarQr()" style="position:fixed;inset:0;z-index:75;background:rgba(0,0,0,.8);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;">
-    <div style="background:#fff;border-radius:20px;padding:16px;max-width:360px;width:100%;box-sizing:border-box;text-align:center;">
-      <img src="${m.qr}" alt="QR" style="width:100%;height:auto;border-radius:8px;" />
-      <div style="font-size:16px;font-weight:700;color:#14221A;margin-top:10px;">${esc(m.nombre)}</div>
-      ${m.numero ? `<div style="font-size:15px;color:#14221A;">${esc(m.numero)}</div>` : ""}
-      <div style="font-size:12px;color:#6B7B70;margin-top:8px;">Toca para cerrar</div>
-    </div></div>`;
+function toggleSim() { ui.simAbierto = !ui.simAbierto; render(); }
+function suaveBtn(label, onclick) {
+  return `<button onclick="${onclick}" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:11px 20px;font-weight:700;font-size:14px;font-family:inherit;cursor:pointer;">${label}</button>`;
 }
 function renderMas() {
   const meta = state.meta || {};
-  const medios = meta.medios || [];
-  let h = renderPlanCard();
-
-  h += card(`<div style="font-size:15px;font-weight:700;margin-bottom:4px;">Mi negocio</div>
-    <div style="font-size:12.5px;color:${C.muted};margin-bottom:10px;">Este nombre aparece arriba en la app.</div>
-    ${inputHtml("f-negocio", "Nombre de tu negocio", 'value="' + esc(meta.negocio || "") + '" maxlength="40" onchange="guardarNegocio(this.value)"')}`, "margin-bottom:16px;");
-
-  h += card(`<div style="font-size:15px;font-weight:700;margin-bottom:4px;">Medios de pago</div>
-    <div style="font-size:12.5px;color:${C.muted};margin-bottom:10px;">Se agregan al mensaje de cobro por WhatsApp. Puedes guardar tu QR para mostrarlo al cliente.</div>
-    ${medios.map((m) => `<div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid ${C.border};">
-      <div style="flex:1;min-width:0;"><div style="font-size:14px;font-weight:600;">${esc(m.nombre)}</div><div style="font-size:12.5px;color:${C.muted};">${esc(m.numero || "Solo QR")}</div></div>
-      ${m.qr ? `<button onclick="verQr('${m.id}')" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:7px 12px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">Ver QR</button>` : ""}
-      <button class="del-btn" onclick="quitarMedio('${m.id}')" style="background:transparent;border:none;color:${C.muted};font-size:18px;cursor:pointer;padding:4px 8px;border-radius:8px;" aria-label="Quitar">✕</button>
-    </div>`).join("")}
-    <div style="border-top:1px solid ${C.border};margin-top:${medios.length ? 4 : 0}px;padding-top:12px;display:flex;flex-direction:column;gap:8px;">
-      ${inputHtml("f-medio-nombre", "Nombre (Nequi, Daviplata, banco…)", 'maxlength="30"')}
-      ${inputHtml("f-medio-numero", "Número o cuenta", 'maxlength="40" inputmode="text"')}
-      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <label for="f-medio-qr" style="display:inline-flex;align-items:center;gap:7px;background:${C.greenSoft};color:${C.green};border-radius:999px;padding:10px 16px;font-weight:700;font-size:14px;cursor:pointer;">${ico("qr", 18, C.green)} Foto del QR</label>
-        <input id="f-medio-qr" type="file" accept="image/*" onchange="cargarQrMedio(this)" style="display:none;" />
-        <span id="qr-estado" style="font-size:12.5px;font-weight:600;color:${C.muted};">Opcional</span>
-      </div>
-      <div>${primaryBtn("Agregar medio de pago", "agregarMedio()")}</div>
-    </div>`, "margin-bottom:16px;");
+  let h = `<button onclick="toggleSim()" style="width:100%;display:flex;align-items:center;gap:12px;text-align:left;background:${C.surface};border:none;border-radius:20px;padding:16px 18px;margin-bottom:16px;cursor:pointer;font-family:inherit;color:${C.text};">
+    ${ico("calc", 22, C.green)}
+    <span style="flex:1;min-width:0;"><span style="display:block;font-size:15px;font-weight:700;">Simulador de préstamo</span><span style="display:block;font-size:12.5px;color:${C.muted};margin-top:2px;">Calcula la cuota y la ganancia antes de prestar</span></span>
+    <span style="color:${C.muted};font-size:12px;">${ui.simAbierto ? "▲" : "▼"}</span></button>`;
+  if (ui.simAbierto) h += `<div style="margin-bottom:16px;">${renderSimulador()}</div>`;
 
   const ult = meta.lastExportISO ? "Última copia: " + fechaCorta(meta.lastExportISO) : "Aún no has hecho una copia";
   let drive;
   if (!GOOGLE_CLIENT_ID) {
-    drive = `<div style="display:flex;gap:8px;flex-wrap:wrap;">${premiumBtn("Enviar copia a Drive u otra app", "subirRespaldoDrive()")}</div>`;
+    drive = `<div style="display:flex;gap:8px;flex-wrap:wrap;">${suaveBtn("Enviar copia a Drive u otra app", "subirRespaldoDrive()")}</div>`;
   } else if (!driveConectado()) {
-    drive = `<div style="display:flex;gap:8px;flex-wrap:wrap;">${premiumBtn("Conectar Google Drive", "conectarDrive()")}</div>`;
+    drive = `<div style="display:flex;gap:8px;flex-wrap:wrap;">${suaveBtn("Conectar Google Drive", "conectarDrive()")}</div>`;
   } else {
     drive = `<div style="font-size:12.5px;color:${C.green};font-weight:600;margin-bottom:8px;">Google Drive conectado${meta.lastDriveISO ? " · último respaldo: " + new Date(meta.lastDriveISO).toLocaleString("es-CO", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : ""}</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">${premiumBtn("Respaldar ahora", "subirRespaldoDrive()")}${premiumBtn("Restaurar", "restaurarDesdeDrive()")}${ghostBtn("Desconectar", "desconectarDrive()", false)}</div>`;
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">${suaveBtn("Respaldar ahora", "subirRespaldoDrive()")}${suaveBtn("Restaurar", "restaurarDesdeDrive()")}${ghostBtn("Desconectar", "desconectarDrive()", false)}</div>`;
   }
   h += card(`<div style="font-size:15px;font-weight:700;margin-bottom:4px;">Copia de seguridad</div>
     <div style="font-size:12.5px;color:${C.muted};margin-bottom:12px;">Tus datos se guardan en este celular. ${esc(ult)}.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
       ${primaryBtn("Descargar copia (.json)", "exportData()")}
       ${ghostBtn("Restaurar desde archivo", "triggerImport()", false)}
-      ${premiumBtn("Exportar a Excel (.xlsx)", "exportExcel()")}
+      ${suaveBtn("Exportar a Excel (.xlsx)", "exportExcel()")}
     </div>
     <div style="font-size:13px;font-weight:700;margin-bottom:6px;">Google Drive</div>
     ${drive}
@@ -2265,7 +2296,7 @@ window.toggleAddPagoCap = toggleAddPagoCap; window.submitPagoCap = submitPagoCap
 window.toggleEditPagoCap = toggleEditPagoCap; window.savePagoCap = savePagoCap;
 window.toggleAddPagoInt = toggleAddPagoInt; window.submitPagoInt = submitPagoInt; window.removePagoInt = removePagoInt; window.registrarMora = registrarMora; window.anularInteres = anularInteres; window.cobrarInteresDeNuevo = cobrarInteresDeNuevo;
 window.toggleEditPagoInt = toggleEditPagoInt; window.savePagoInt = savePagoInt;
-window.toggleAddMov = toggleAddMov; window.setCajaRango = setCajaRango; window.cajaPreset = cajaPreset; window.cambiarCajaFecha = cambiarCajaFecha; window.toggleCierre = toggleCierre; window.setCierreFecha = setCierreFecha; window.setCierreBackup = setCierreBackup; window.hacerCierre = hacerCierre; window.abrirPremium = abrirPremium; window.cerrarPremium = cerrarPremium; window.suscribirPremium = suscribirPremium; window.restaurarPremium = restaurarPremium; window.activarPrueba = activarPrueba; window.simularPremium = simularPremium; window.conectarDrive = conectarDrive; window.subirRespaldoDrive = subirRespaldoDrive; window.restaurarDesdeDrive = restaurarDesdeDrive; window.desconectarDrive = desconectarDrive; window.guardarNegocio = guardarNegocio; window.agregarMedio = agregarMedio; window.quitarMedio = quitarMedio; window.verQr = verQr; window.cerrarQr = cerrarQr; window.cargarQrMedio = cargarQrMedio; window.nuevoMov = nuevoMov; window.submitAddMov = submitAddMov; window.removeMovimiento = removeMovimiento;
+window.toggleSim = toggleSim; window.toggleFila = toggleFila; window.abrirPago = abrirPago; window.cerrarPago = cerrarPago; window.toggleAddMov = toggleAddMov; window.setCajaRango = setCajaRango; window.cajaPreset = cajaPreset; window.cambiarCajaFecha = cambiarCajaFecha; window.toggleCierre = toggleCierre; window.setCierreFecha = setCierreFecha; window.setCierreBackup = setCierreBackup; window.hacerCierre = hacerCierre; window.conectarDrive = conectarDrive; window.subirRespaldoDrive = subirRespaldoDrive; window.restaurarDesdeDrive = restaurarDesdeDrive; window.desconectarDrive = desconectarDrive; window.nuevoMov = nuevoMov; window.submitAddMov = submitAddMov; window.removeMovimiento = removeMovimiento;
 window.toggleEditMov = toggleEditMov; window.saveMov = saveMov; window.setFiltroMes = setFiltroMes;
 window.exportData = exportData; window.triggerImport = triggerImport; window.importData = importData;
 window.deshacerBorrado = deshacerBorrado; window.guardarProximaModal = guardarProximaModal; window.cerrarModalPago = cerrarModalPago;
@@ -2275,8 +2306,6 @@ window.toggleCuadre = toggleCuadre; window.calcCuadre = calcCuadre; window.guard
 
 load();
 render();
-cargarAnuncios();
-verificarSuscripcion();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {

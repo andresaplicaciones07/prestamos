@@ -3,17 +3,16 @@
 //  Regla de oro: si cambias app.js u otro archivo, sube también
 //  el número de CACHE_NAME (prestamos-v2, v3...).
 // ============================================================
-const CACHE_NAME = "prestamos-v17";
+const CACHE_NAME = "prestamos-v18";
 
 // Archivos propios (se guardan uno por uno: si falta alguno, los demás se guardan igual)
 const APP_SHELL = [
   "./",
   "./index.html",
   "./app.js",
-  "./premium.js",
+  "./respaldo.js",
   "./manifest.json",
   "./privacidad.html",
-  "./anuncios.json",
   "./icon-192.png",
   "./icon-512.png",
   "./icon-512-maskable.png",
@@ -93,22 +92,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 2) Anuncios: internet primero (para ver los cambios al instante), con respaldo en caché
-  if (url.origin === self.location.origin && url.pathname.endsWith("/anuncios.json")) {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      try {
-        const r = await fetch(req);
-        if (r && r.ok) cache.put("./anuncios.json", r.clone());
-        return r;
-      } catch (e) {
-        return (await cache.match("./anuncios.json")) || new Response('{"anuncios":[]}', { headers: { "Content-Type": "application/json" } });
-      }
-    })());
-    return;
-  }
-
-  // 3) Todo lo demás (archivos propios y letras): Stale-While-Revalidate
+  // 2) Todo lo demás (archivos propios y letras): Stale-While-Revalidate
   const propio = url.origin === self.location.origin;
   const letras = url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com";
   if (!propio && !letras) return;

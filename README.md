@@ -1,5 +1,15 @@
 # prestamos
-Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet.
+Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet. Versión de uso personal.
+
+## Novedades v2.0 (uso personal)
+- Se quitó todo lo de Premium, prueba gratis, plan gratis, publicidad y Google Play Billing. Todo está desbloqueado: cobro por WhatsApp, Excel y copia en Drive.
+- Se quitaron "Mi negocio" y "Medios de pago" (el mensaje de WhatsApp ya no lleva medios de pago).
+- El Simulador ahora está dentro de la pestaña "Más" (menos pestañas abajo).
+- El préstamo puede salir mitad en efectivo y mitad por transferencia (también al editarlo). Cada parte queda en Caja con su medio.
+- Pantalla del cliente más corta: datos del préstamo en pocas líneas y botones pequeños.
+- Una sola lista "Historial" con cuotas, intereses y pagos, con ícono de efectivo o transferencia. Al tocar una fila se ve el detalle y se edita o borra el pago.
+- Un solo botón "Registrar pago" (capital o interés). El interés también se puede pagar mitad efectivo y mitad transferencia.
+- Archivos: premium.js pasó a respaldo.js (solo Drive y avisos); se eliminó anuncios.json.
 
 ## Novedades v1.7
 - En préstamos de 1 sola cuota sin interés por período, la fecha de la tabla de cuotas es siempre la de "Próxima fecha pago" (antes podían quedar distintas).
