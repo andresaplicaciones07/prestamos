@@ -1311,6 +1311,7 @@ const C = {
   redL: "#F4967B", goldL: "#F5BC57", greenL: "#79D1A0",
 };
 const FONT_D = 'Fraunces, Georgia, serif';
+const ROSETA = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' fill='none' stroke='%23d4b84c' stroke-opacity='.16'%3E%3Cellipse cx='30' cy='30' rx='28' ry='10'/%3E%3Cellipse cx='30' cy='30' rx='28' ry='10' transform='rotate(60 30 30)'/%3E%3Cellipse cx='30' cy='30' rx='28' ry='10' transform='rotate(120 30 30)'/%3E%3C/svg%3E\")";
 
 // ---------- Textos bonitos (solo para mostrar; no cambian lo guardado) ----------
 function nombreBonito(s) {
@@ -1374,7 +1375,7 @@ function selectMedioPago(id, value) {
 }
 function medioTexto(m) { return m === "transferencia" ? "Transferencia" : "Efectivo"; }
 function chipEstilo(activo) {
-  return `flex-shrink:0;background:${activo ? C.gold : C.surface};color:${C.bg};border:none;border-radius:999px;padding:8px 16px;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;`;
+  return `flex-shrink:0;background:${activo ? C.gold : "#17301F"};color:${activo ? C.bg : C.dText};border:1px solid ${activo ? C.gold : C.dLine};border-radius:999px;padding:8px 16px;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;white-space:nowrap;`;
 }
 
 function renderModalPago() {
@@ -1414,11 +1415,11 @@ function cerrarModalPago() { ui.modalPago = null; render(); }
 
 const TABS = [["dashboard", "Resumen", "inicio", "Resumen"], ["clientes", "Clientes", "clientes", "Clientes"], ["caja", "Caja", "wallet", "Libro de Caja"], ["mas", "Más", "menu", "Más"]];
 function renderTabs() {
-  return `<nav style="position:fixed;left:0;right:0;bottom:0;z-index:20;background:${C.surface};border-top:1px solid ${C.border};padding-bottom:env(safe-area-inset-bottom,0px);">
+  return `<nav style="position:fixed;left:0;right:0;bottom:0;z-index:20;background:${C.surface};border-radius:24px 24px 0 0;padding-bottom:env(safe-area-inset-bottom,0px);">
     <div style="max-width:640px;margin:0 auto;display:flex;">${TABS.map(([k, l, ic]) => {
       const on = ui.tab === k;
       return `<button onclick="setTab('${k}')" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px 9px;background:none;border:none;cursor:pointer;font-family:inherit;color:${on ? C.green : C.muted};">
-        ${ico(ic, 21)}<span style="font-size:11px;font-weight:${on ? 700 : 500};">${l}</span></button>`;
+        <span style="display:flex;padding:3px 16px;border-radius:99px;background:${on ? C.greenSoft : "transparent"};">${ico(ic, 21)}</span><span style="font-size:11px;font-weight:${on ? 700 : 500};">${l}</span></button>`;
     }).join("")}</div></nav>`;
 }
 
@@ -1434,26 +1435,36 @@ function renderClienteCard(c) {
   const acento = atrasado ? C.red : (pagado ? C.green : (c.calc.diasRestantes !== null && c.calc.diasRestantes <= 1 ? C.gold : C.green));
   const fondo = atrasado ? "#FDECE6" : C.surface;
   const n = c.calc.cuotasPendientes;
-  const redondo = (extra) => `border-radius:50%;width:30px;height:30px;border:none;cursor:pointer;font-size:14px;font-family:inherit;display:flex;align-items:center;justify-content:center;flex-shrink:0;${extra}`;
-  const lateral = [
-    pagado ? `<button onclick="cancelarCliente('${c.id}')" title="Ya pagó todo: marcar como cancelado" style="${redondo(`background:${C.greenSoft};color:${C.green};`)}">✓</button>` : "",
-    (!pagado && (atrasado || (c.calc.diasRestantes !== null && c.calc.diasRestantes <= 1))) ? `<button onclick="cobrarWhatsApp('${c.id}')" title="Cobrar por WhatsApp" style="${redondo("background:#E3F8EA;color:#1DA851;")}">💬</button>` : "",
-    `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" class="del-btn" style="${redondo(`background:${C.surface};color:${C.red};font-size:17px;`)}">×</button>`,
-  ].join("");
-  const estadoTxt = atrasado ? `Atrasado · ${c.calc.diasAtraso} d` : (pagado ? "Pagado" : "Al día");
-  const estadoCol = atrasado ? C.red : C.green;
-  const detalle = pagado
-    ? `Sin saldo pendiente`
-    : `Próx. pago ${fechaMuyCorta(c.proximaFechaPago)} · ${cop(c.valorCuota)} · ${n} pend.`;
-  return `<div style="display:flex;align-items:center;gap:6px;">
-      <button onclick="selectCliente('${c.id}');setTab('clientes')" style="flex:1;min-width:0;text-align:left;background:${fondo};border:none;border-left:5px solid ${acento};border-radius:14px;padding:9px 12px;cursor:pointer;color:${C.text};font-family:inherit;">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-          <div style="font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(nombreBonito(c.nombre))}</div>
-          <span style="font-size:11.5px;font-weight:700;color:${estadoCol};white-space:nowrap;">${estadoTxt}</span>
-        </div>
-        <div style="font-size:12px;color:${C.muted};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums;">${detalle}</div>
+  const redondo = (extra) => `border-radius:50%;width:34px;height:34px;border:none;cursor:pointer;font-size:16px;font-family:inherit;display:flex;align-items:center;justify-content:center;flex-shrink:0;${extra}`;
+  const cobrar = !pagado && (atrasado || (c.calc.diasRestantes !== null && c.calc.diasRestantes <= 1));
+  const accion = pagado
+    ? `<button onclick="cancelarCliente('${c.id}')" title="Ya pagó todo: marcar como cancelado" style="${redondo(`background:${C.greenSoft};color:${C.green};`)}">✓</button>`
+    : cobrar
+      ? `<button onclick="cobrarWhatsApp('${c.id}')" title="Cobrar por WhatsApp" style="${redondo("background:#E3F8EA;color:#1DA851;")}">💬</button>`
+      : `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="${redondo(`background:${C.redSoft};color:${C.red};`)}">×</button>`;
+  const borrar = cobrar || pagado ? `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="background:none;border:none;color:${C.muted};font-size:16px;cursor:pointer;padding:4px;">×</button>` : "";
+  const sello = atrasado ? "ATRASADO" : (pagado ? "PAGADO" : "AL DÍA");
+  const detalle = pagado ? "Sin saldo pendiente"
+    : atrasado ? `${c.calc.diasAtraso} días · ${cop(c.valorCuota)}`
+    : `Próx. ${fechaMuyCorta(c.proximaFechaPago)} · ${cop(c.valorCuota)}`;
+  const total = c.numeroCuotas || 1;
+  const hechas = Math.max(0, Math.min(total, total - n));
+  const puntos = pagado ? "" : `<div style="display:flex;align-items:center;gap:5px;margin-top:8px;">${Array.from({ length: Math.min(total, 8) }, (_, i) =>
+    `<span style="width:13px;height:13px;border-radius:50%;border:1.5px solid ${i < hechas ? C.goldText : atrasado ? C.red : C.border};background:${i < hechas ? C.gold : atrasado ? C.redSoft : "transparent"};"></span>`).join("")}
+    <span style="font-size:11.5px;color:${C.muted};margin-left:4px;">${hechas} de ${total} cuotas</span></div>`;
+  const nombre = nombreBonito(c.nombre);
+  const iniciales = nombre.split(/\s+/).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("");
+  return `<div style="display:flex;align-items:center;gap:4px;background:${C.surface};border-radius:14px;padding-right:8px;overflow:hidden;">
+      <span style="align-self:stretch;width:14px;flex-shrink:0;background:radial-gradient(circle at 100% 50%, ${C.bg} 3.5px, transparent 4px) 0 0/14px 16px, ${acento};"></span>
+      <button onclick="selectCliente('${c.id}');setTab('clientes')" style="flex:1;min-width:0;text-align:left;background:none;border:none;padding:10px 6px;cursor:pointer;color:${C.text};font-family:inherit;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="width:38px;height:38px;border-radius:50%;border:1.5px solid ${acento};color:${acento};display:flex;align-items:center;justify-content:center;font-family:${FONT_D};font-weight:700;flex-shrink:0;">${esc(iniciales)}</span>
+          <span style="flex:1;min-width:0;"><span style="display:block;font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(nombre)}</span>
+            <span style="display:block;font-size:12px;color:${C.muted};margin-top:2px;">${detalle}</span></span>
+          <span style="border:2px solid ${atrasado ? C.red : C.green};color:${atrasado ? C.red : C.green};border-radius:5px;padding:2px 6px;font-size:10px;font-weight:700;letter-spacing:1px;transform:rotate(-5deg);flex-shrink:0;">${sello}</span>
+        </div>${puntos}
       </button>
-      <div style="display:flex;gap:5px;">${lateral}</div>
+      <div style="display:flex;flex-direction:column;align-items:center;">${accion}${borrar}</div>
     </div>`;
 }
 
@@ -1476,24 +1487,24 @@ function renderDashboard() {
   if (meta.lastExportISO) diasSinRespaldo = Math.round((new Date(hoyISO()) - new Date(meta.lastExportISO)) / 86400000);
 
   let html = "";
+  let aviso = "";
   if (diasSinRespaldo === null || diasSinRespaldo >= 5) {
-    html += card(`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+    aviso = card(`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
       <span style="font-size:12.5px;color:${C.text};">🔒 ${diasSinRespaldo === null ? "Aún no tienes una copia de seguridad." : `Hace ${diasSinRespaldo} días que no haces una copia de seguridad.`} Tus datos solo viven en este celular.</span>
       ${primaryBtn("Respaldar ahora", "exportData()")}
-    </div>`, `margin-bottom:16px;background:${C.redSoft};border-color:#E8836B;`);
+    </div>`, `margin-bottom:16px;padding:12px;background:#F8E6C8;border:1px dashed ${C.goldText};`);
   }
 
-  html += card(`
-    <div style="font-size:14px;font-weight:700;color:${C.text};margin-bottom:18px;">Resumen general</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px 20px;">
-      ${stat("N° de clientes", clCalc.length)}
-      ${stat("Clientes en mora", tot.enMora, tot.enMora > 0 ? C.red : C.green)}
-      ${stat("Capital en la calle", cop(tot.capitalEnCalle))}
-      ${stat("Saldo actual", cop(saldoCaja), C.gold)}
-      ${stat("Por cobrar (7 días)", cop(porCobrar7), C.gold)}
-      ${stat("Capital total prestado", cop(tot.capitalPrestado))}
-    </div>`, `margin-bottom:20px;${tot.enMora > 0 ? `border-color:${C.red}55;` : ""}`);
-
+  const recuperado = tot.capitalPrestado > 0 ? Math.max(0, Math.min(100, Math.round((1 - tot.capitalEnCalle / tot.capitalPrestado) * 100))) : 0;
+  html += `<div style="background:${ROSETA}, linear-gradient(135deg,#1F5A3D,#163D2B);border:1px solid #8C7A32;border-radius:20px;padding:18px;margin-bottom:12px;color:${C.dText};">
+    <div style="font-size:12px;font-weight:600;letter-spacing:1px;">CAPITAL EN LA CALLE</div>
+    <div style="font-family:${FONT_D};font-size:36px;font-weight:700;color:#fff;margin:4px 0;overflow-wrap:anywhere;">${cop(tot.capitalEnCalle)}</div>
+    <div style="font-size:13px;">${clCalc.length} clientes · <b style="color:${C.redL};">${tot.enMora} en mora</b></div>
+    <div style="height:8px;background:#0F2418;border-radius:9px;margin:14px 0 8px;"><div style="height:8px;width:${recuperado}%;background:${C.goldL};border-radius:9px;"></div></div>
+    <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;"><span>Recuperado ${recuperado}%</span><span>Prestado ${cop(tot.capitalPrestado)}</span></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1.2fr 1.2fr .8fr;gap:8px;margin-bottom:14px;">${[["Caja", cop(saldoCaja), C.goldText, C.gold], ["Cobrar 7 días", cop(porCobrar7), C.green, C.green], ["En mora", tot.enMora, C.red, C.red]].map(([l, v, col, borde]) =>
+    `<div style="background:${C.surface};border-left:4px solid ${borde};border-radius:12px;padding:9px 10px;min-width:0;"><div style="font-size:11.5px;color:${C.muted};">${l}</div><div style="font-size:15px;font-weight:700;color:${col};margin-top:3px;overflow-wrap:anywhere;">${v}</div></div>`).join("")}</div>${aviso}`;
 
   const filtroTexto = (ui.busquedaCliente || "").trim().toLowerCase();
   const clFiltrados = filtroTexto ? clCalc.filter((c) => c.nombre.toLowerCase().includes(filtroTexto)) : clCalc;
@@ -1518,7 +1529,7 @@ function renderDashboard() {
       <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitAddCliente()")}${ghostBtn("Cancelar", "toggleAddCliente()", false)}</div>
     </div>`);;
   html += `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-    <div style="font-size:14px;font-weight:700;color:${C.dText};">Estado de cartera por cliente</div>
+    <div style="font-size:14px;font-weight:700;color:${C.dText};">Cartera por cliente</div>
     ${ui.showAddCliente ? "" : `<button onclick="toggleAddCliente()" style="background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:7px 15px;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;">+ Nuevo</button>`}
   </div>`;
   if (ui.showAddCliente) html += `<div style="margin-bottom:16px;">${formNuevo}</div>`;
@@ -2158,9 +2169,10 @@ function render() {
 
   document.getElementById("root").innerHTML = `
     <header style="position:sticky;top:0;z-index:15;background:${C.bg};border-bottom:1px solid ${C.dLine};padding:calc(14px + env(safe-area-inset-top,0px)) 18px 12px;">
-      <div style="max-width:640px;margin:0 auto;display:flex;align-items:flex-end;justify-content:space-between;gap:10px;">
-        <div>
-          <div style="font-family:${FONT_D};font-size:22px;font-weight:700;color:#F2A93B;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:62vw;">${esc((state.meta && state.meta.negocio) || "Negocio de préstamos")}</div>
+      <div style="max-width:640px;margin:0 auto;display:flex;align-items:center;gap:10px;">
+        <div style="width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFE39A,#D9952B);color:${C.bg};display:flex;align-items:center;justify-content:center;font-family:${FONT_D};font-size:22px;font-weight:700;flex-shrink:0;">$</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-family:${FONT_D};font-size:22px;font-weight:700;color:#F2A93B;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw;">${esc((state.meta && state.meta.negocio) || "Negocio de préstamos")}</div>
           <div style="font-size:13px;color:${C.dMuted};margin-top:3px;">${subtitulo}</div>
         </div>
         <div style="font-size:12px;color:${C.dMuted};text-align:right;">${fechaHoy}</div>
