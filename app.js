@@ -1435,36 +1435,36 @@ function renderClienteCard(c) {
   const acento = atrasado ? C.red : (pagado ? C.green : (c.calc.diasRestantes !== null && c.calc.diasRestantes <= 1 ? C.gold : C.green));
   const fondo = atrasado ? "#FDECE6" : C.surface;
   const n = c.calc.cuotasPendientes;
-  const redondo = (extra) => `border-radius:50%;width:34px;height:34px;border:none;cursor:pointer;font-size:16px;font-family:inherit;display:flex;align-items:center;justify-content:center;flex-shrink:0;${extra}`;
+  const redondo = (extra) => `border-radius:50%;width:28px;height:28px;border:none;cursor:pointer;font-size:14px;font-family:inherit;display:flex;align-items:center;justify-content:center;flex-shrink:0;${extra}`;
   const cobrar = !pagado && (atrasado || (c.calc.diasRestantes !== null && c.calc.diasRestantes <= 1));
   const accion = pagado
     ? `<button onclick="cancelarCliente('${c.id}')" title="Ya pagó todo: marcar como cancelado" style="${redondo(`background:${C.greenSoft};color:${C.green};`)}">✓</button>`
     : cobrar
       ? `<button onclick="cobrarWhatsApp('${c.id}')" title="Cobrar por WhatsApp" style="${redondo("background:#E3F8EA;color:#1DA851;")}">💬</button>`
       : `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="${redondo(`background:${C.redSoft};color:${C.red};`)}">×</button>`;
-  const borrar = cobrar || pagado ? `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="background:none;border:none;color:${C.muted};font-size:16px;cursor:pointer;padding:4px;">×</button>` : "";
+  const borrar = cobrar || pagado ? `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="background:none;border:none;color:${C.muted};font-size:15px;cursor:pointer;padding:6px 3px;">×</button>` : "";
   const sello = atrasado ? "ATRASADO" : (pagado ? "PAGADO" : "AL DÍA");
   const detalle = pagado ? "Sin saldo pendiente"
     : atrasado ? `${c.calc.diasAtraso} días · ${cop(c.valorCuota)}`
     : `Próx. ${fechaMuyCorta(c.proximaFechaPago)} · ${cop(c.valorCuota)}`;
   const total = c.numeroCuotas || 1;
   const hechas = Math.max(0, Math.min(total, total - n));
-  const puntos = pagado ? "" : `<div style="display:flex;align-items:center;gap:5px;margin-top:8px;">${Array.from({ length: Math.min(total, 8) }, (_, i) =>
-    `<span style="width:13px;height:13px;border-radius:50%;border:1.5px solid ${i < hechas ? C.goldText : atrasado ? C.red : C.border};background:${i < hechas ? C.gold : atrasado ? C.redSoft : "transparent"};"></span>`).join("")}
-    <span style="font-size:11.5px;color:${C.muted};margin-left:4px;">${hechas} de ${total} cuotas</span></div>`;
+  const puntos = pagado ? "" : `<span style="display:inline-flex;align-items:center;gap:3px;flex-shrink:0;">${Array.from({ length: Math.min(total, 6) }, (_, i) =>
+    `<span style="width:7px;height:7px;border-radius:50%;background:${i < hechas ? C.gold : atrasado ? C.red : C.border};"></span>`).join("")}
+    <span style="margin-left:2px;">${hechas}/${total}</span></span>`;
   const nombre = nombreBonito(c.nombre);
   const iniciales = nombre.split(/\s+/).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("");
-  return `<div style="display:flex;align-items:center;gap:4px;background:${C.surface};border-radius:14px;padding-right:8px;overflow:hidden;">
-      <span style="align-self:stretch;width:14px;flex-shrink:0;background:radial-gradient(circle at 100% 50%, ${C.bg} 3.5px, transparent 4px) 0 0/14px 16px, ${acento};"></span>
-      <button onclick="selectCliente('${c.id}');setTab('clientes')" style="flex:1;min-width:0;text-align:left;background:none;border:none;padding:10px 6px;cursor:pointer;color:${C.text};font-family:inherit;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <span style="width:38px;height:38px;border-radius:50%;border:1.5px solid ${acento};color:${acento};display:flex;align-items:center;justify-content:center;font-family:${FONT_D};font-weight:700;flex-shrink:0;">${esc(iniciales)}</span>
-          <span style="flex:1;min-width:0;"><span style="display:block;font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(nombre)}</span>
-            <span style="display:block;font-size:12px;color:${C.muted};margin-top:2px;">${detalle}</span></span>
-          <span style="border:2px solid ${atrasado ? C.red : C.green};color:${atrasado ? C.red : C.green};border-radius:5px;padding:2px 6px;font-size:10px;font-weight:700;letter-spacing:1px;transform:rotate(-5deg);flex-shrink:0;">${sello}</span>
-        </div>${puntos}
+  return `<div style="display:flex;align-items:center;gap:4px;background:${C.surface};border-radius:10px;padding-right:6px;overflow:hidden;">
+      <span style="align-self:stretch;width:6px;flex-shrink:0;background:${acento};"></span>
+      <button onclick="selectCliente('${c.id}');setTab('clientes')" style="flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left;background:none;border:none;padding:7px 4px;cursor:pointer;color:${C.text};font-family:inherit;">
+        <span style="width:30px;height:30px;border-radius:50%;border:1.5px solid ${acento};color:${acento};display:flex;align-items:center;justify-content:center;font-family:${FONT_D};font-size:12px;font-weight:700;flex-shrink:0;">${esc(iniciales)}</span>
+        <span style="flex:1;min-width:0;">
+          <span style="display:flex;align-items:center;justify-content:space-between;gap:6px;"><span style="font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(nombre)}</span>
+            <span style="border:1.5px solid ${atrasado ? C.red : C.green};color:${atrasado ? C.red : C.green};border-radius:4px;padding:0 4px;font-size:9px;font-weight:700;letter-spacing:.5px;white-space:nowrap;">${sello}</span></span>
+          <span style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;color:${C.muted};margin-top:2px;"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${detalle}</span>${puntos}</span>
+        </span>
       </button>
-      <div style="display:flex;flex-direction:column;align-items:center;">${accion}${borrar}</div>
+      <div style="display:flex;align-items:center;">${accion}${borrar}</div>
     </div>`;
 }
 
