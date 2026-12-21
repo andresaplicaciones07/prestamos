@@ -389,8 +389,8 @@ function construirXlsx() {
   const hPagos = [["Cliente", "Fecha", "Tipo de pago", "Monto"]];
   const pagos = [];
   clientes.forEach((c) => {
-    c.cuotasCapital.forEach((p) => pagos.push([c.nombre, p.fecha, "Cuota", p.monto]));
-    c.cuotasInteres.forEach((p) => pagos.push([c.nombre, p.fecha, "Solo interés", p.monto]));
+    todosCapital(c).forEach((p) => pagos.push([c.nombre, p.fecha, "Cuota", p.monto]));
+    todosInteres(c).forEach((p) => pagos.push([c.nombre, p.fecha, "Solo interés", p.monto]));
   });
   pagos.sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)).forEach((p) => hPagos.push([p[0], { f: p[1] }, p[2], { m: p[3] }]));
   const hCaja = [["Fecha", "Concepto", "Detalle", "Medio de pago", "Ingreso", "Gasto", "Saldo"]];
@@ -840,7 +840,7 @@ function calcCliente(cl) {
   const totalPagar = cl.valorCuota * cl.numeroCuotas;
   const capitalPagado = cl.cuotasCapital.reduce((s, c) => s + c.monto, 0);
   const capitalAdeudado = totalPagar - capitalPagado;
-  const interesPagado = cl.cuotasInteres.reduce((s, c) => s + c.monto, 0);
+  const interesPagado = todosInteres(cl).reduce((s, c) => s + c.monto, 0);
   const cuotasPagadas = Math.min(cl.numeroCuotas, cl.valorCuota > 0 ? Math.floor(capitalPagado / cl.valorCuota + 1e-9) : cl.cuotasCapital.length);
   const cuotasPendientes = cl.numeroCuotas - cuotasPagadas;
   let diasAtraso = 0, estado = "AL DIA", diasRestantes = null;
@@ -941,7 +941,7 @@ function removeCliente(id) {
   // Se borran también los movimientos de Caja ligados a este cliente
   // (el préstamo original y cada pago), porque se está eliminando todo
   // su historial.
-  const idsMov = new Set([cl.movId, cl.movId2, ...cl.cuotasCapital.map((p) => p.movId), ...cl.cuotasInteres.map((p) => p.movId)].filter(Boolean));
+  const idsMov = new Set([cl.movId, cl.movId2, ...anteriores(cl).flatMap((a) => [...a.movIds, a.datos.movId, a.datos.movId2]), ...todosCapital(cl).map((p) => p.movId), ...todosInteres(cl).map((p) => p.movId)].filter(Boolean));
   const movsBorrados = state.movimientos.filter((m) => idsMov.has(m.id));
   state.movimientos = state.movimientos.filter((m) => !idsMov.has(m.id));
   state.clientes = state.clientes.filter((c) => c.id !== id);
@@ -1071,31 +1071,170 @@ function guardarPagoCap(cl, fecha, efe, tra) {
 function toggleEditPagoCap(gk) { ui.editPagoCapId = ui.editPagoCapId === gk ? null : gk; render(); }
 // Un "pago" puede tener varias partes (efectivo + transferencia). Se editan juntas.
 function partesPago(cl, gk) { return cl.cuotasCapital.filter((p) => (p.grupoId || p.id) === gk); }
-function savePagoCap(clId, gk) {
-  const cl = state.clientes.find((c) => c.id === clId);
+// ---------- Prestar más sobre un préstamo vigente ----------
+// Lo anterior (datos y pagos) se guarda en cl.anteriores y el préstamo arranca un
+// calendario nuevo con la deuda sumada. En Caja solo sale la plata nueva.
+const CAMPOS_TRAMO = ["montoPrestado", "valorCuota", "interes", "tasaInteres", "periodoPago", "numeroCuotas", "fechaInicio", "proximaFechaPago", "periodosCorridos", "moraFechas", "interesesAnulados", "movId", "movId2"];
+function anteriores(cl) { return cl.anteriores || []; }
+function todosCapital(cl) { return [...anteriores(cl).flatMap((a) => a.cuotasCapital), ...cl.cuotasCapital]; }
+function todosInteres(cl) { return [...anteriores(cl).flatMap((a) => a.cuotasInteres), ...cl.cuotasInteres]; }
+function toggleAmpliar(id) { ui.ampliar = ui.ampliar === id ? null : id; render(); }
+function baseAmpliar(cl, nuevo, sumaInt) {
+  const c = calcCliente(cl);
+  return Math.max(c.capitalAdeudado, 0) + nuevo + (sumaInt ? (c.interesPendiente || 0) : 0);
+}
+function actualizarAmpliar(campo) {
+  const cl = state.clientes.find((c) => c.id === ui.selectedCliente);
   if (!cl) return;
-  const partes = partesPago(cl, gk);
-  if (!partes.length) return;
-  const fecha = document.getElementById("f-epc-fecha-" + gk).value || partes[0].fecha;
-  partes.forEach((p) => {
-    const monto = numDe("f-epc-monto-" + p.id) || p.monto;
-    const selM = document.getElementById("f-epc-medio-" + p.id);
-    const medio = selM ? selM.value : (p.medioPago || "efectivo");
-    const cambios = [];
-    if (medio !== (p.medioPago || "efectivo")) cambios.push(`medio: ${medioTexto(p.medioPago)} → ${medioTexto(medio)}`);
-    if (monto !== p.monto) cambios.push(`monto: ${cop(p.monto)} → ${cop(monto)}`);
-    if (fecha !== p.fecha) cambios.push(`fecha: ${fechaCorta(p.fecha)} → ${fechaCorta(fecha)}`);
-    if (cambios.length) { p.ajustes = p.ajustes || []; p.ajustes.push({ cuando: hoyISO(), texto: cambios.join(", ") }); }
-    p.fecha = fecha; p.monto = monto; p.medioPago = medio;
-    if (p.movId) {
-      const m = state.movimientos.find((x) => x.id === p.movId);
-      if (m) { m.fecha = fecha; m.ingreso = monto; m.medioPago = medio; }
-    }
+  const el = (id) => document.getElementById(id);
+  if (campo === "cuota" || campo === "interes") el("f-am-" + campo).dataset.manual = "1";
+  const base = baseAmpliar(cl, numDe("f-am-monto"), el("f-am-sumaint") && el("f-am-sumaint").value === "si");
+  const tasa = Number(el("f-am-tasa").value.replace(",", ".").replace(/[^\d.]/g, "")) || 0;
+  const n = Math.max(1, numDe("f-am-n"));
+  const intPer = Math.round(base * tasa / 100);
+  if (!el("f-am-cuota").dataset.manual) el("f-am-cuota").value = Math.round(base / n) + intPer;
+  if (!el("f-am-interes").dataset.manual) el("f-am-interes").value = cl.interes ? (intPer || cl.interes) : 0;
+  el("am-resumen").innerHTML = `Deuda nueva: <b>${cop(base)}</b><br>Total a pagar: <b>${cop(numDe("f-am-cuota") * n)}</b> en ${n} cuota${n === 1 ? "" : "s"}`;
+}
+function renderAmpliar(cl) {
+  const c = cl.calc;
+  const saldo = Math.max(c.capitalAdeudado, 0);
+  const n = Math.max(1, c.cuotasPendientes || 1);
+  const tasa = cl.tasaInteres || 0;
+  const intPer = Math.round(saldo * tasa / 100);
+  const prox = cl.proximaFechaPago > hoyISO() ? cl.proximaFechaPago : "";
+  const campo = (t, id, extra) => campoEdit(t, inputHtml(id, "0", extra));
+  const fila = (a, b) => `<div style="display:flex;gap:10px;">${a}${b}</div>`;
+  const num = (v, k) => 'inputmode="numeric" value="' + v + '"' + (k ? ' oninput="actualizarAmpliar(\'' + k + '\')"' : "");
+  return card(`<div style="display:flex;flex-direction:column;gap:10px;">
+    <div style="font-weight:700;">Prestar más · hoy debe ${cop(saldo)}</div>
+    ${campo("Plata nueva que pide", "f-am-monto", num("", "monto"))}
+    ${fila(campo("Entrego en efectivo", "f-am-efe", num("")), campo("Por transferencia", "f-am-tra", num("")))}
+    ${c.interesPendiente ? `<div style="font-size:12.5px;color:${C.red};">Tiene ${cop(c.interesPendiente)} de interés pendiente. Si lo va a cobrar aparte, regístrelo antes de prestar más.
+      <select id="f-am-sumaint" onchange="actualizarAmpliar('monto')" style="width:100%;padding:10px;border-radius:12px;margin-top:6px;font-family:inherit;">
+      <option value="si">Sumarlo a la deuda</option><option value="no">No cobrarlo</option></select></div>` : ""}
+    ${fila(campo("Tasa %", "f-am-tasa", 'inputmode="decimal" value="' + tasa + '" oninput="actualizarAmpliar(\'tasa\')"'), campo("N° de cuotas", "f-am-n", num(n, "n")))}
+    ${fila(campo("Valor cuota (puede cambiarlo)", "f-am-cuota", num(Math.round(saldo / n) + intPer, "cuota")), campo("Interés por período", "f-am-interes", num(cl.interes ? (intPer || cl.interes) : 0, "interes")))}
+    ${fila(campoEdit("Periodo de pago", inputHtml("f-am-periodo", "ej. 15 y 30", 'value="' + esc(cl.periodoPago || "") + '"')), campoEdit("Próximo pago (si es 1 cuota)", inputHtml("f-am-proxima", "", 'type="date" value="' + prox + '"')))}
+    <div id="am-resumen" style="background:${C.greenSoft};border-radius:12px;padding:10px 12px;font-size:13px;">Escriba la plata nueva que pide.</div>
+    <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "guardarAmpliar()")}${ghostBtn("Cancelar", "toggleAmpliar('" + cl.id + "')", false)}</div>
+  </div>`, "margin-bottom:20px;");
+}
+function guardarAmpliar() {
+  const cl = state.clientes.find((c) => c.id === ui.selectedCliente);
+  if (!cl) return;
+  const nuevo = numDe("f-am-monto");
+  if (!nuevo) { alert("Escriba cuánta plata nueva le va a prestar."); return; }
+  const sal = repartirSalida(nuevo, numDe("f-am-efe"), numDe("f-am-tra"));
+  if (!sal.ok) { alert("Efectivo + transferencia debe sumar " + cop(nuevo) + "."); return; }
+  const n = numDe("f-am-n"), cuota = numDe("f-am-cuota");
+  if (!n || !cuota) { alert("Faltan el número de cuotas o el valor de la cuota."); return; }
+  const c = calcCliente(cl);
+  const sumaEl = document.getElementById("f-am-sumaint");
+  const base = baseAmpliar(cl, nuevo, sumaEl && sumaEl.value === "si");
+  if (cuota * n < base && !confirm(`Las cuotas suman ${cop(cuota * n)} y la deuda es ${cop(base)}. ¿Guardar así?`)) return;
+  const hoy = hoyISO();
+  const tasa = Number(document.getElementById("f-am-tasa").value.replace(",", ".").replace(/[^\d.]/g, "")) || 0;
+  const periodo = document.getElementById("f-am-periodo").value.trim();
+  const proxima = document.getElementById("f-am-proxima").value;
+  const interes = numDe("f-am-interes");
+  if (n <= 1 && !interes && !proxima) { alert("Escriba la fecha del próximo pago."); return; }
+  const datos = {};
+  CAMPOS_TRAMO.forEach((k) => { if (cl[k] !== undefined) datos[k] = cl[k]; });
+  const movIds = [];
+  [["efectivo", sal.efe], ["transferencia", sal.tra]].forEach(([medioPago, m]) => {
+    if (!m) return;
+    const id = uid();
+    movIds.push(id);
+    state.movimientos.push({ id, fecha: hoy, concepto: "PRESTAMO", gasto: m, ingreso: 0, obs: cl.nombre, medioPago });
   });
+  cl.anteriores = [...anteriores(cl), { fecha: hoy, nuevo, saldo: Math.max(c.capitalAdeudado, 0), movIds, datos, cuotasCapital: cl.cuotasCapital, cuotasInteres: cl.cuotasInteres }];
+  CAMPOS_TRAMO.forEach((k) => delete cl[k]);
+  Object.assign(cl, { montoPrestado: base, valorCuota: cuota, numeroCuotas: n, interes, tasaInteres: tasa, periodoPago: periodo, fechaInicio: hoy, proximaFechaPago: proxima || hoy, cuotasCapital: [], cuotasInteres: [] });
   sincronizarProxima(cl);
-  ui.editPagoCapId = null;
+  papelera = null; ui.ampliar = null; ui.filaAbierta = null;
   save(); render();
 }
+function deshacerAmpliar(id) {
+  const cl = state.clientes.find((c) => c.id === id);
+  if (!cl || !anteriores(cl).length || cl.cuotasCapital.length || cl.cuotasInteres.length) return;
+  const a = cl.anteriores[cl.anteriores.length - 1];
+  if (!confirm(`¿Deshacer los ${cop(a.nuevo)} que se prestaron de más el ${dm(a.fecha)}?`)) return;
+  state.movimientos = state.movimientos.filter((m) => !a.movIds.includes(m.id));
+  CAMPOS_TRAMO.forEach((k) => delete cl[k]);
+  Object.assign(cl, a.datos, { cuotasCapital: a.cuotasCapital, cuotasInteres: a.cuotasInteres });
+  cl.anteriores.pop();
+  ui.filaAbierta = null;
+  save(); render();
+}
+// Pagos hechos antes de prestar más: se ven y se puede corregir cómo pagaron.
+function renderAnteriores(cl) {
+  if (!anteriores(cl).length) return "";
+  const ult = cl.anteriores[cl.anteriores.length - 1];
+  let inner = "";
+  cl.anteriores.forEach((a) => {
+    inner += `<div style="font-size:13px;font-weight:700;margin:6px 0;">${fechaCorta(a.fecha)}: pidió ${cop(a.nuevo)} más (debía ${cop(a.saldo)})</div>`;
+    const vistos = new Set();
+    a.cuotasCapital.forEach((p) => { const gk = clavePago(p); if (vistos.has(gk)) return; vistos.add(gk); inner += detalleGrupoCap(cl, gk); });
+    a.cuotasInteres.forEach((p) => { const gk = clavePago(p); if (vistos.has(gk)) return; vistos.add(gk); inner += detalleGrupoInt(cl, gk); });
+  });
+  if (!cl.cuotasCapital.length && !cl.cuotasInteres.length) inner += ghostBtn("Deshacer los " + cop(ult.nuevo) + " de más", "deshacerAmpliar('" + cl.id + "')");
+  return `${seccion("Antes de prestar más", null, "margin-top:4px;")}${card(inner, "margin-bottom:12px;")}`;
+}
+
+// ---------- Corregir un pago (efectivo y/o transferencia) ----------
+function buscarGrupo(cl, clave, gk) {
+  for (const t of [cl, ...anteriores(cl)]) {
+    const partes = t[clave].filter((p) => clavePago(p) === gk);
+    if (partes.length) return { tramo: t, partes, viejo: t !== cl };
+  }
+  return null;
+}
+function camposReparto(pre, gk, partes) {
+  const suma = (m) => partes.filter((p) => (p.medioPago || "efectivo") === m).reduce((t, p) => t + p.monto, 0) || "";
+  return `<div style="display:flex;gap:8px;">${campoEdit("En efectivo", inputHtml(pre + "-efe-" + gk, "0", 'inputmode="numeric" value="' + suma("efectivo") + '"'))}${campoEdit("Transferencia", inputHtml(pre + "-tra-" + gk, "0", 'inputmode="numeric" value="' + suma("transferencia") + '"'))}</div>`;
+}
+function guardarReparto(clId, gk, clave, pre) {
+  const cl = state.clientes.find((c) => c.id === clId);
+  const g = cl && buscarGrupo(cl, clave, gk);
+  if (!g) return;
+  const { tramo, partes } = g;
+  const efe = numDe(pre + "-efe-" + gk), tra = numDe(pre + "-tra-" + gk);
+  const antes = partes.reduce((t, p) => t + p.monto, 0);
+  if (!efe && !tra) { alert("Escriba cuánto recibió. Para quitar el pago use la ×."); return; }
+  if (g.viejo && efe + tra !== antes) { alert("Este pago es de antes de prestar más: efectivo + transferencia debe sumar " + cop(antes) + "."); return; }
+  const fecha = document.getElementById(pre + "-fecha-" + gk).value || partes[0].fecha;
+  const elPer = document.getElementById("f-epi-periodo-" + gk);
+  const periodo = clave === "cuotasInteres" && elPer ? (elPer.value || undefined) : partes[0].periodo;
+  const texto = (lista) => lista.map((p) => cop(p.monto) + " " + medioTexto(p.medioPago).toLowerCase()).join(" + ");
+  const movViejo = state.movimientos.find((m) => partes.some((p) => p.movId === m.id));
+  const nuevas = [];
+  [["efectivo", efe], ["transferencia", tra]].forEach(([medioPago, monto]) => {
+    if (!monto) return;
+    const p = { ...partes[0], id: uid(), movId: uid(), grupoId: gk, fecha, monto, medioPago, periodo };
+    delete p.ajustes;
+    if (nuevas.length) delete p.refCuota;
+    nuevas.push(p);
+  });
+  const cambios = [];
+  if (texto(partes) !== texto(nuevas)) cambios.push(`${texto(partes)} → ${texto(nuevas)}`);
+  if (fecha !== partes[0].fecha) cambios.push(`fecha: ${fechaCorta(partes[0].fecha)} → ${fechaCorta(fecha)}`);
+  if (periodo !== partes[0].periodo) cambios.push("cambió el período");
+  nuevas[0].ajustes = partes.flatMap((p) => p.ajustes || []);
+  if (cambios.length) nuevas[0].ajustes.push({ cuando: hoyISO(), texto: cambios.join(", ") });
+  // Se cambian en el mismo lugar para no alterar el orden del historial.
+  const pos = tramo[clave].indexOf(partes[0]);
+  tramo[clave] = tramo[clave].filter((p) => !partes.includes(p));
+  tramo[clave].splice(pos, 0, ...nuevas);
+  const idsViejos = new Set(partes.map((p) => p.movId).filter(Boolean));
+  state.movimientos = state.movimientos.filter((m) => !idsViejos.has(m.id));
+  if (movViejo) nuevas.forEach((p) => state.movimientos.push({ ...movViejo, id: p.movId, fecha, ingreso: p.monto, medioPago: p.medioPago }));
+  else nuevas.forEach((p) => delete p.movId);
+  sincronizarProxima(cl);
+  ui.editPagoCapId = null; ui.editPagoIntId = null;
+  save(); render();
+}
+function savePagoCap(clId, gk) { guardarReparto(clId, gk, "cuotasCapital", "f-epc"); }
 function removePagoCap(clId, gk) {
   const cl = state.clientes.find((c) => c.id === clId);
   if (!cl) return;
@@ -1197,34 +1336,7 @@ function removePagoInt(clId, gk) {
   save(); render();
 }
 function toggleEditPagoInt(gk) { ui.editPagoIntId = ui.editPagoIntId === gk ? null : gk; render(); }
-function savePagoInt(clId, gk) {
-  const cl = state.clientes.find((c) => c.id === clId);
-  if (!cl) return;
-  const partes = cl.cuotasInteres.filter((p) => clavePago(p) === gk);
-  if (!partes.length) return;
-  const fecha = document.getElementById("f-epi-fecha-" + gk).value || partes[0].fecha;
-  const elPer = document.getElementById("f-epi-periodo-" + gk);
-  const nuevoPer = elPer ? (elPer.value || undefined) : undefined;
-  partes.forEach((p) => {
-    const monto = numDe("f-epi-monto-" + p.id) || p.monto;
-    const selM = document.getElementById("f-epi-medio-" + p.id);
-    const medio = selM ? selM.value : (p.medioPago || "efectivo");
-    const cambios = [];
-    if (medio !== (p.medioPago || "efectivo")) cambios.push(`medio: ${medioTexto(p.medioPago)} → ${medioTexto(medio)}`);
-    if (monto !== p.monto) cambios.push(`monto: ${cop(p.monto)} → ${cop(monto)}`);
-    if (fecha !== p.fecha) cambios.push(`fecha: ${fechaCorta(p.fecha)} → ${fechaCorta(fecha)}`);
-    if (elPer && nuevoPer !== p.periodo) { cambios.push(`período: ${p.periodo ? dm(p.periodo) : "ninguno"} → ${nuevoPer ? dm(nuevoPer) : "ninguno"}`); p.periodo = nuevoPer; }
-    if (cambios.length) { p.ajustes = p.ajustes || []; p.ajustes.push({ cuando: hoyISO(), texto: cambios.join(", ") }); }
-    p.fecha = fecha; p.monto = monto; p.medioPago = medio;
-    if (p.movId) {
-      const m = state.movimientos.find((x) => x.id === p.movId);
-      if (m) { m.fecha = fecha; m.ingreso = monto; m.medioPago = medio; }
-    }
-  });
-  sincronizarProxima(cl);
-  ui.editPagoIntId = null;
-  save(); render();
-}
+function savePagoInt(clId, gk) { guardarReparto(clId, gk, "cuotasInteres", "f-epi"); }
 
 function submitAddMov() {
   const fecha = document.getElementById("f-mov-fecha").value || hoyISO();
@@ -1635,6 +1747,7 @@ function renderClientes() {
       ${!ui.editPrestamo
         ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button onclick="toggleEditPrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✎ Editar</button>
+            <button onclick="toggleAmpliar('${cl.id}')" style="background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">+ Prestar más</button>
             <button onclick="abrirEstadoCuenta('${cl.id}')" style="background:${C.surface2};color:${C.text};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">🧾 Estado</button>
             ${(cl.calc.cuotasPendientes > 0 && cl.calc.capitalAdeudado > 0) ? `<button onclick="cobrarWhatsApp('${cl.id}')" style="background:#E3F8EA;color:#1DA851;border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">💬 Cobrar</button>` : ""}
             ${(cl.calc.cuotasPendientes === 0 || cl.calc.capitalAdeudado <= 0) ? `<button onclick="cancelarCliente('${cl.id}')" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✓ Cancelado</button>` : ""}
@@ -1663,7 +1776,9 @@ function renderClientes() {
           </div>`}
     </div>`, "margin-bottom:20px;");
 
+  if (ui.ampliar === cl.id) html += renderAmpliar(cl);
   html += renderHistorial(cl);
+  html += renderAnteriores(cl);
   html += renderRegistrarPago(cl);
   return html;
 }
@@ -1797,14 +1912,15 @@ function detalleFila(cl, r) {
 
 // Un pago a capital (puede tener efectivo + transferencia): vista y edición
 function detalleGrupoCap(cl, gk) {
-  const partes = partesPago(cl, gk);
-  if (!partes.length) return "";
+  const g = buscarGrupo(cl, "cuotasCapital", gk);
+  if (!g) return "";
+  const partes = g.partes;
   const fecha = partes[0].fecha;
   const total = partes.reduce((s, p) => s + p.monto, 0);
   if (ui.editPagoCapId === gk) {
     return `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;">
       ${campoEdit("Fecha en que pagó", inputHtml("f-epc-fecha-" + gk, "", 'type="date" value="' + fecha + '"'))}
-      ${partes.map((p) => `<div style="display:flex;gap:8px;">${campoEdit("Monto", inputHtml("f-epc-monto-" + p.id, "Monto", 'inputmode="numeric" value="' + p.monto + '"'))}${campoEdit("Pagó por", selectMedioPago("f-epc-medio-" + p.id, p.medioPago || "efectivo"))}</div>`).join("")}
+      ${camposReparto("f-epc", gk, partes)}
       <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "savePagoCap('" + cl.id + "','" + gk + "')")}${ghostBtn("Cancelar", "toggleEditPagoCap('" + gk + "')", false)}</div>
     </div>`;
   }
@@ -1818,13 +1934,14 @@ function detalleGrupoCap(cl, gk) {
       ${ult ? `<div style="font-size:11px;color:${C.goldText};margin-top:2px;">Corregido el ${fechaCorta(ult.cuando)} (${esc(ult.texto)})</div>` : ""}
     </div>
     <button onclick="toggleEditPagoCap('${gk}')" aria-label="Editar" style="background:none;border:none;color:${C.gold};cursor:pointer;font-size:15px;">✎</button>
-    <button onclick="removePagoCap('${cl.id}','${gk}')" aria-label="Borrar" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:17px;">×</button>
+    ${g.viejo ? "<span></span>" : `<button onclick="removePagoCap('${cl.id}','${gk}')" aria-label="Borrar" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:17px;">×</button>`}
   </div>`;
 }
 // Un pago de interés (también puede ser efectivo + transferencia)
 function detalleGrupoInt(cl, gk) {
-  const partes = cl.cuotasInteres.filter((p) => clavePago(p) === gk);
-  if (!partes.length) return "";
+  const g = buscarGrupo(cl, "cuotasInteres", gk);
+  if (!g) return "";
+  const partes = g.partes;
   const fecha = partes[0].fecha;
   const total = partes.reduce((s, p) => s + p.monto, 0);
   const periodo = partes[0].periodo || (partes[0].refCuota && partes[0].refCuota.fecha) || "";
@@ -1832,7 +1949,7 @@ function detalleGrupoInt(cl, gk) {
     const verPeriodo = !(partes[0].refCuota && !partes[0].periodo);
     return `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:8px;">
       ${campoEdit("Fecha en que pagó", inputHtml("f-epi-fecha-" + gk, "", 'type="date" value="' + fecha + '"'))}
-      ${partes.map((p) => `<div style="display:flex;gap:8px;">${campoEdit("Monto", inputHtml("f-epi-monto-" + p.id, "Monto", 'inputmode="numeric" value="' + p.monto + '"'))}${campoEdit("Pagó por", selectMedioPago("f-epi-medio-" + p.id, p.medioPago || "efectivo"))}</div>`).join("")}
+      ${camposReparto("f-epi", gk, partes)}
       ${verPeriodo ? campoEdit("Período que cubre", inputHtml("f-epi-periodo-" + gk, "", 'type="date" value="' + (partes[0].periodo || "") + '"')) : ""}
       <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "savePagoInt('" + cl.id + "','" + gk + "')")}${ghostBtn("Cancelar", "toggleEditPagoInt('" + gk + "')", false)}</div>
     </div>`;
@@ -1846,7 +1963,7 @@ function detalleGrupoInt(cl, gk) {
       ${ult ? `<div style="font-size:11px;color:${C.goldText};margin-top:2px;">Corregido el ${fechaCorta(ult.cuando)} (${esc(ult.texto)})</div>` : ""}
     </div>
     <button onclick="toggleEditPagoInt('${gk}')" aria-label="Editar" style="background:none;border:none;color:${C.goldText};cursor:pointer;font-size:15px;">✎</button>
-    <button onclick="removePagoInt('${cl.id}','${gk}')" aria-label="Borrar" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:17px;">×</button>
+    ${g.viejo ? "<span></span>" : `<button onclick="removePagoInt('${cl.id}','${gk}')" aria-label="Borrar" style="background:none;border:none;color:${C.muted};cursor:pointer;font-size:17px;">×</button>`}
   </div>`;
 }
 
@@ -2022,7 +2139,7 @@ function renderCaja() {
   const movMes = hayRango ? filasMostradas : filas.filter((m) => m.fecha.slice(0, 7) === mesActual);
   const prestadoMes = movMes.filter((m) => norm(m.concepto) === "PRESTAMO").reduce((s, m) => s + m.gasto, 0);
   const cobradoMes = movMes.filter((m) => norm(m.concepto) === "PAGARON" || norm(m.concepto) === "INTERESES").reduce((s, m) => s + m.ingreso, 0);
-  const nuevosMes = state.clientes.filter((c) => hayRango ? ((!desde || (c.fechaInicio || "") >= desde) && (!hasta || (c.fechaInicio || "") <= hasta)) : (c.fechaInicio || "").slice(0, 7) === mesActual).length;
+  const nuevosMes = state.clientes.map((c) => anteriores(c).length ? c.anteriores[0].datos : c).filter((c) => hayRango ? ((!desde || (c.fechaInicio || "") >= desde) && (!hasta || (c.fechaInicio || "") <= hasta)) : (c.fechaInicio || "").slice(0, 7) === mesActual).length;
   const pagosMes = movMes.filter((m) => norm(m.concepto) === "PAGARON" || norm(m.concepto) === "INTERESES").length;
   html += card(`<div style="font-size:14px;font-weight:700;margin-bottom:14px;">${esHoy ? "Resumen de hoy" : hayRango ? "Resumen del período" : "Resumen de " + esc(mesLabel(mesActual))}</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px 14px;">

@@ -1,6 +1,10 @@
 # prestamos
 Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet. Versión de uso personal.
 
+## Novedades v2.1
+- Botón "Prestar más" en el cliente: suma lo que debe con la plata nueva y arma cuotas nuevas. En Caja solo sale la plata nueva.
+- Al corregir un pago se puede repartir entre efectivo y transferencia.
+
 ## Novedades v2.0 (uso personal)
 - Se quitó todo lo de Premium, prueba gratis, plan gratis, publicidad y Google Play Billing. Todo está desbloqueado: cobro por WhatsApp, Excel y copia en Drive.
 - Se quitaron "Mi negocio" y "Medios de pago" (el mensaje de WhatsApp ya no lleva medios de pago).
