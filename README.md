@@ -1,6 +1,10 @@
 # prestamos
 Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet. Versión de uso personal.
 
+## Novedades v2.4
+- Caja más corta: saldo (con efectivo y transferencias), Ingreso/Gasto, cierre y movimientos. Fechas y resumen quedan plegados; "Limpiar movimientos viejos" va al final.
+- Tarjeta del cliente ordenada en cuadrícula.
+
 ## Novedades v2.3
 - "Registrar pago" ahora está arriba, en la tarjeta del cliente.
 - Se quitó la ✕ de la lista; para eliminar un préstamo: entrar al cliente, "Editar", "Eliminar préstamo".

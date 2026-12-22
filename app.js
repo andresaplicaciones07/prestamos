@@ -1733,12 +1733,12 @@ function renderClientes() {
     </div>
     ${resumenDeudaHtml(cl)}
     ${ui.editPrestamo || ui.showAddPagoCap || ui.showAddPagoInt ? "" : `<button onclick="abrirPago('auto')" style="width:100%;background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:13px;margin:0 0 14px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;">+ Registrar pago</button>`}
-    <div style="font-size:14px;line-height:1.75;color:${C.text};">
-      <div>Prestado <b>${cop(cl.montoPrestado)}</b> → Total a pagar <b>${cop(cl.calc.totalPagar)}</b></div>
-      <div>Cuota <b style="color:${C.green};">${cop(cl.valorCuota)}</b> · ${cl.numeroCuotas} cuota${cl.numeroCuotas === 1 ? "" : "s"} · <span style="color:${cl.calc.cuotasPendientes > 0 ? C.goldText : C.green};font-weight:700;">${cl.calc.cuotasPendientes} pendiente${cl.calc.cuotasPendientes === 1 ? "" : "s"}</span></div>
-      ${cl.interes ? `<div>Interés por período <b style="color:${C.goldText};">${cop(cl.interes)}</b></div>` : ""}
-      <div style="font-size:12.5px;color:${C.muted};">Desde ${fechaCorta(cl.fechaInicio)}${textoHace(diasDesdeISO(cl.fechaInicio)) ? " · " + textoHace(diasDesdeISO(cl.fechaInicio)) : ""}${cl.telefono ? " · 📞 " + esc(cl.telefono) : ""}</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 10px;color:${C.text};">
+      ${[["Prestado", cop(cl.montoPrestado), C.text], ["Total a pagar", cop(cl.calc.totalPagar), C.text],
+         [`Cuota (${cl.numeroCuotas})`, cop(cl.valorCuota), C.green], ...(cl.interes ? [["Interés por período", cop(cl.interes), C.goldText]] : [])]
+        .map(([l, v, col]) => `<div style="min-width:0;"><div style="font-size:12px;color:${C.muted};">${l}</div><div style="font-size:16px;font-weight:700;color:${col};overflow-wrap:anywhere;">${v}</div></div>`).join("")}
     </div>
+    <div style="font-size:12.5px;color:${C.muted};margin-top:12px;line-height:1.6;"><span style="color:${cl.calc.cuotasPendientes > 0 ? C.goldText : C.green};font-weight:700;">${cl.calc.cuotasPendientes} cuota${cl.calc.cuotasPendientes === 1 ? "" : "s"} pendiente${cl.calc.cuotasPendientes === 1 ? "" : "s"}</span> · Desde ${fechaCorta(cl.fechaInicio)}${textoHace(diasDesdeISO(cl.fechaInicio)) ? " · " + textoHace(diasDesdeISO(cl.fechaInicio)) : ""}${cl.telefono ? " · 📞 " + esc(cl.telefono) : ""}</div>
     <div style="margin-top:12px;padding-top:12px;border-top:1px solid ${C.border};">
       ${!ui.editPrestamo
         ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -2095,8 +2095,32 @@ function renderCaja() {
   const textoRango = `${desde ? fechaMuyCorta(desde) : "el inicio"} al ${hasta ? fechaMuyCorta(hasta) : "hoy"}`;
   let html = card(`<div style="font-size:13px;font-weight:600;color:${C.muted};">Saldo actual (total)</div>
     <div style="font-size:30px;font-weight:700;margin-top:2px;color:${saldoTotal >= 0 ? C.green : C.red};font-variant-numeric:tabular-nums;">${cop(saldoTotal)}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;margin-top:8px;"><span>💵 Efectivo <b>${cop(saldoEfectivo)}</b></span><span>🏦 Transferencias <b>${cop(saldoTransferencia)}</b></span></div>
     ${hayRango ? `<div style="font-size:12px;color:${C.muted};margin-top:6px;">Del ${esc(textoRango)}: empezó con ${cop(saldoInicial)} y cerró con ${cop(saldoFinalPeriodo)}</div>` : ""}`,
     "margin-bottom:14px;border-radius:24px;padding:20px;");
+
+  // --- Botones Ingreso / Gasto ---
+  const btnMov = (tipo, texto, fg, bg) => `<button onclick="nuevoMov('${tipo}')" style="background:${bg};color:${fg};border:none;border-radius:999px;padding:12px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">${ico("mas", 17)} ${texto}</button>`;
+  html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
+    ${btnMov("ingreso", "Ingreso", C.green, "#E4F1E8")}
+    ${btnMov("gasto", "Gasto", C.red, C.redSoft)}
+  </div>`;
+
+  // --- Cierre de caja: contar el efectivo y comparar con lo que debería haber ---
+  html += `<button onclick="toggleCuadre()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:13px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;margin:-4px 0 12px;">${ico("candado", 18)} Cierre de caja</button>`;
+  if (ui.showCuadre) html += htmlCuadre();
+
+  if (ui.showAddMov) {
+    const esIng = ui.movTipo !== "gasto";
+    html += card(`<div style="font-size:15px;font-weight:700;margin-bottom:12px;color:${esIng ? C.green : C.red};">${esIng ? "Nuevo ingreso" : "Nuevo gasto"}</div>
+      <div style="display:flex;flex-direction:column;gap:10px;">
+      <div style="display:flex;gap:10px;">${inputHtml("f-mov-fecha", "", 'type="date" value="' + hoyISO() + '"')}${inputHtml("f-mov-monto", "Monto", 'inputmode="numeric"')}</div>
+      ${inputHtml("f-mov-concepto", esIng ? "Concepto (Pagaron, Intereses…)" : "Concepto (Préstamo, Inversión…)")}
+      ${selectMedioPago("f-mov-medio", "efectivo")}
+      ${inputHtml("f-mov-obs", "Observaciones (opcional)")}
+      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitAddMov()")}${ghostBtn("Cancelar", "toggleAddMov()", false)}</div>
+    </div>`, "margin-bottom:16px;");
+  }
 
   // --- Filtro por fechas: botones rápidos + Desde / Hasta ---
   const hoy = hoyISO();
@@ -2111,8 +2135,11 @@ function renderCaja() {
     <button onclick="cajaPreset('ayer')" style="${chipEstilo(activo.ayer)}">Ayer</button>
     <button onclick="cajaPreset('mes')" style="${chipEstilo(activo.mes)}">Este mes</button>
     <button onclick="cajaPreset('todo')" style="${chipEstilo(activo.todo)}">Todo</button>
-  </div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
+  </div>`;
+  // --- Fechas y resumen: plegados para que la Caja quede corta ---
+  html += `<button onclick="toggleResumenCaja()" style="width:100%;background:none;border:1px solid ${C.dLine};border-radius:999px;padding:10px;margin-bottom:14px;color:${C.dText};font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;">${ui.verResumenCaja ? "Ocultar fechas y resumen ▲" : "Ver fechas y resumen ▼"}</button>`;
+  if (ui.verResumenCaja) {
+  html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
     <div><div style="font-size:12.5px;font-weight:600;color:${C.dMuted};margin-bottom:5px;">Desde</div>${inputHtml("f-caja-desde", "", 'type="date" value="' + desde + '" onchange="cambiarCajaFecha(\'desde\', this.value)"')}</div>
     <div><div style="font-size:12.5px;font-weight:600;color:${C.dMuted};margin-bottom:5px;">Hasta</div>${inputHtml("f-caja-hasta", "", 'type="date" value="' + hasta + '" onchange="cambiarCajaFecha(\'hasta\', this.value)"')}</div>
   </div>`;
@@ -2125,12 +2152,7 @@ function renderCaja() {
   html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
     ${mini("Ingresos " + sufijo, cop(ingresosPeriodo), C.green)}
     ${mini("Gastos " + sufijo, cop(gastosPeriodo), C.red)}
-  </div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
-    ${mini("Efectivo (total)", cop(saldoEfectivo), C.text, ico("wallet", 18, C.green))}
-    ${mini("Transferencias (total)", cop(saldoTransferencia), C.text, ico("moneda", 18, C.goldText))}
   </div>`;
-
   // --- Resumen: el período elegido o, si se ve todo, el mes actual ---
   const mesActual = hoyISO().slice(0, 7);
   const movMes = hayRango ? filasMostradas : filas.filter((m) => m.fecha.slice(0, 7) === mesActual);
@@ -2148,46 +2170,6 @@ function renderCaja() {
       <div style="margin-top:14px;font-size:12.5px;color:${C.muted};">Cobrado − prestado: <b style="color:${cobradoMes - prestadoMes >= 0 ? C.green : C.red};">${cop(cobradoMes - prestadoMes)}</b></div>`,
     "margin-bottom:14px;");
 
-  // --- Botones Ingreso / Gasto ---
-  const btnMov = (tipo, texto, fg, bg) => `<button onclick="nuevoMov('${tipo}')" style="background:${bg};color:${fg};border:none;border-radius:999px;padding:12px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">${ico("mas", 17)} ${texto}</button>`;
-  html += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-    ${btnMov("ingreso", "Ingreso", C.green, "#E4F1E8")}
-    ${btnMov("gasto", "Gasto", C.red, C.redSoft)}
-  </div>`;
-
-  // --- Cierre de caja: contar el efectivo y comparar con lo que debería haber ---
-  html += `<button onclick="toggleCuadre()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:13px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;margin:-4px 0 12px;">${ico("candado", 18)} Cierre de caja</button>`;
-  if (ui.showCuadre) html += htmlCuadre();
-
-  html += `<button onclick="toggleCierre()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:13px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;margin:-4px 0 16px;">${ico("candado", 18)} Limpiar movimientos viejos</button>`;
-
-  if (ui.showCierre) {
-    const cf = ui.cierreFecha || finMesAnterior();
-    const aBorrar = filas.filter((m) => m.fecha <= cf);
-    const netoMedio = (medio) => aBorrar.filter((m) => (m.medioPago || "efectivo") === medio).reduce((s, m) => s + m.ingreso - m.gasto, 0);
-    html += card(`<div style="font-size:15px;font-weight:700;margin-bottom:6px;">Limpiar movimientos viejos</div>
-      <div style="font-size:12.5px;color:${C.muted};margin-bottom:12px;">Borra los movimientos viejos para que la Caja no se llene. <b>Tu saldo no cambia</b>: todo lo anterior queda resumido en un solo movimiento de “Saldo de cierre”.</div>
-      <div style="font-size:12.5px;font-weight:600;color:${C.muted};margin-bottom:5px;">Borrar movimientos hasta (incluye ese día)</div>
-      ${inputHtml("f-cierre-fecha", "", 'type="date" max="' + hoyISO() + '" value="' + cf + '" onchange="setCierreFecha(this.value)"')}
-      <div style="background:${C.surface2};border-radius:14px;padding:12px;margin:12px 0;font-size:13px;line-height:1.5;">
-        ${aBorrar.length
-          ? `Se borrarán <b>${aBorrar.length}</b> movimiento${aBorrar.length === 1 ? "" : "s"}.<br>Quedará un saldo de cierre de <b>${cop(netoMedio("efectivo"))}</b> en efectivo y <b>${cop(netoMedio("transferencia"))}</b> en transferencias.<br>Tu saldo total sigue en <b style="color:${saldoTotal >= 0 ? C.green : C.red};">${cop(saldoTotal)}</b>.`
-          : `No hay movimientos hasta esa fecha.`}
-      </div>
-      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer;"><input type="checkbox" ${ui.cierreBackup !== false ? "checked" : ""} onchange="setCierreBackup(this.checked)" style="width:18px;height:18px;accent-color:${C.green};" /> Descargar una copia de seguridad antes de borrar</label>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">${primaryBtn("Limpiar", "hacerCierre()")}${ghostBtn("Cancelar", "toggleCierre()", false)}</div>`, "margin-bottom:16px;");
-  }
-
-  if (ui.showAddMov) {
-    const esIng = ui.movTipo !== "gasto";
-    html += card(`<div style="font-size:15px;font-weight:700;margin-bottom:12px;color:${esIng ? C.green : C.red};">${esIng ? "Nuevo ingreso" : "Nuevo gasto"}</div>
-      <div style="display:flex;flex-direction:column;gap:10px;">
-      <div style="display:flex;gap:10px;">${inputHtml("f-mov-fecha", "", 'type="date" value="' + hoyISO() + '"')}${inputHtml("f-mov-monto", "Monto", 'inputmode="numeric"')}</div>
-      ${inputHtml("f-mov-concepto", esIng ? "Concepto (Pagaron, Intereses…)" : "Concepto (Préstamo, Inversión…)")}
-      ${selectMedioPago("f-mov-medio", "efectivo")}
-      ${inputHtml("f-mov-obs", "Observaciones (opcional)")}
-      <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitAddMov()")}${ghostBtn("Cancelar", "toggleAddMov()", false)}</div>
-    </div>`, "margin-bottom:16px;");
   }
 
   // --- Lista de movimientos (lo más reciente arriba) ---
@@ -2224,9 +2206,30 @@ function renderCaja() {
     }
   });
   html += `</div>`;
+
+  html += `<button onclick="toggleCierre()" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:13px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;margin:20px 0 16px;">${ico("candado", 18)} Limpiar movimientos viejos</button>`;
+
+  if (ui.showCierre) {
+    const cf = ui.cierreFecha || finMesAnterior();
+    const aBorrar = filas.filter((m) => m.fecha <= cf);
+    const netoMedio = (medio) => aBorrar.filter((m) => (m.medioPago || "efectivo") === medio).reduce((s, m) => s + m.ingreso - m.gasto, 0);
+    html += card(`<div style="font-size:15px;font-weight:700;margin-bottom:6px;">Limpiar movimientos viejos</div>
+      <div style="font-size:12.5px;color:${C.muted};margin-bottom:12px;">Borra los movimientos viejos para que la Caja no se llene. <b>Tu saldo no cambia</b>: todo lo anterior queda resumido en un solo movimiento de “Saldo de cierre”.</div>
+      <div style="font-size:12.5px;font-weight:600;color:${C.muted};margin-bottom:5px;">Borrar movimientos hasta (incluye ese día)</div>
+      ${inputHtml("f-cierre-fecha", "", 'type="date" max="' + hoyISO() + '" value="' + cf + '" onchange="setCierreFecha(this.value)"')}
+      <div style="background:${C.surface2};border-radius:14px;padding:12px;margin:12px 0;font-size:13px;line-height:1.5;">
+        ${aBorrar.length
+          ? `Se borrarán <b>${aBorrar.length}</b> movimiento${aBorrar.length === 1 ? "" : "s"}.<br>Quedará un saldo de cierre de <b>${cop(netoMedio("efectivo"))}</b> en efectivo y <b>${cop(netoMedio("transferencia"))}</b> en transferencias.<br>Tu saldo total sigue en <b style="color:${saldoTotal >= 0 ? C.green : C.red};">${cop(saldoTotal)}</b>.`
+          : `No hay movimientos hasta esa fecha.`}
+      </div>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:14px;cursor:pointer;"><input type="checkbox" ${ui.cierreBackup !== false ? "checked" : ""} onchange="setCierreBackup(this.checked)" style="width:18px;height:18px;accent-color:${C.green};" /> Descargar una copia de seguridad antes de borrar</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">${primaryBtn("Limpiar", "hacerCierre()")}${ghostBtn("Cancelar", "toggleCierre()", false)}</div>`, "margin-bottom:16px;");
+  }
+
   return html;
 }
 
+function toggleResumenCaja() { ui.verResumenCaja = !ui.verResumenCaja; render(); }
 function toggleCierre() { ui.showCierre = !ui.showCierre; ui.cierreFecha = ""; render(); }
 function setCierreFecha(v) { ui.cierreFecha = v || ""; render(); }
 function setCierreBackup(v) { ui.cierreBackup = !!v; }
@@ -2432,7 +2435,7 @@ window.toggleAddPagoCap = toggleAddPagoCap; window.submitPagoCap = submitPagoCap
 window.toggleEditPagoCap = toggleEditPagoCap; window.savePagoCap = savePagoCap;
 window.toggleAddPagoInt = toggleAddPagoInt; window.submitPagoInt = submitPagoInt; window.removePagoInt = removePagoInt; window.registrarMora = registrarMora; window.anularInteres = anularInteres; window.cobrarInteresDeNuevo = cobrarInteresDeNuevo;
 window.toggleEditPagoInt = toggleEditPagoInt; window.savePagoInt = savePagoInt;
-window.toggleSim = toggleSim; window.toggleFila = toggleFila; window.abrirPago = abrirPago; window.cerrarPago = cerrarPago; window.toggleAddMov = toggleAddMov; window.setCajaRango = setCajaRango; window.cajaPreset = cajaPreset; window.cambiarCajaFecha = cambiarCajaFecha; window.toggleCierre = toggleCierre; window.setCierreFecha = setCierreFecha; window.setCierreBackup = setCierreBackup; window.hacerCierre = hacerCierre; window.conectarDrive = conectarDrive; window.subirRespaldoDrive = subirRespaldoDrive; window.restaurarDesdeDrive = restaurarDesdeDrive; window.desconectarDrive = desconectarDrive; window.nuevoMov = nuevoMov; window.submitAddMov = submitAddMov; window.removeMovimiento = removeMovimiento;
+window.toggleResumenCaja = toggleResumenCaja; window.toggleSim = toggleSim; window.toggleFila = toggleFila; window.abrirPago = abrirPago; window.cerrarPago = cerrarPago; window.toggleAddMov = toggleAddMov; window.setCajaRango = setCajaRango; window.cajaPreset = cajaPreset; window.cambiarCajaFecha = cambiarCajaFecha; window.toggleCierre = toggleCierre; window.setCierreFecha = setCierreFecha; window.setCierreBackup = setCierreBackup; window.hacerCierre = hacerCierre; window.conectarDrive = conectarDrive; window.subirRespaldoDrive = subirRespaldoDrive; window.restaurarDesdeDrive = restaurarDesdeDrive; window.desconectarDrive = desconectarDrive; window.nuevoMov = nuevoMov; window.submitAddMov = submitAddMov; window.removeMovimiento = removeMovimiento;
 window.toggleEditMov = toggleEditMov; window.saveMov = saveMov; window.setFiltroMes = setFiltroMes;
 window.exportData = exportData; window.triggerImport = triggerImport; window.importData = importData;
 window.deshacerBorrado = deshacerBorrado; window.guardarProximaModal = guardarProximaModal; window.cerrarModalPago = cerrarModalPago;
