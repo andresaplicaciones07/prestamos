@@ -1,6 +1,12 @@
 # prestamos
 Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet. Versión de uso personal.
 
+## Novedades v2.3
+- "Registrar pago" ahora está arriba, en la tarjeta del cliente.
+- Se quitó la ✕ de la lista; para eliminar un préstamo: entrar al cliente, "Editar", "Eliminar préstamo".
+- Corregida la tarjeta verde de "Capital en la calle", que no se dibujaba.
+- Título más corto: "Préstamos".
+
 ## Novedades v2.2
 - Corregido: la fecha de "Primer pago" ahora se respeta en préstamos con varias cuotas o con interés (antes se tomaba el primer día del período después del préstamo y podía cobrar interés al día siguiente).
 - El "Primer pago" se puede corregir desde "Editar" mientras no haya pagos registrados.

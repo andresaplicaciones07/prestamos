@@ -1419,7 +1419,7 @@ const C = {
   redL: "#F4967B", goldL: "#F5BC57", greenL: "#79D1A0",
 };
 const FONT_D = 'Fraunces, Georgia, serif';
-const ROSETA = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' fill='none' stroke='%23d4b84c' stroke-opacity='.16'%3E%3Cellipse cx='30' cy='30' rx='28' ry='10'/%3E%3Cellipse cx='30' cy='30' rx='28' ry='10' transform='rotate(60 30 30)'/%3E%3Cellipse cx='30' cy='30' rx='28' ry='10' transform='rotate(120 30 30)'/%3E%3C/svg%3E\")";
+const ROSETA = "url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='60' height='60' fill='none' stroke='%23d4b84c' stroke-opacity='.16'%3E%3Cellipse cx='30' cy='30' rx='28' ry='10'/%3E%3Cellipse cx='30' cy='30' rx='28' ry='10' transform='rotate(60 30 30)'/%3E%3Cellipse cx='30' cy='30' rx='28' ry='10' transform='rotate(120 30 30)'/%3E%3C/svg%3E&quot;)";
 
 // ---------- Textos bonitos (solo para mostrar; no cambian lo guardado) ----------
 function nombreBonito(s) {
@@ -1549,8 +1549,7 @@ function renderClienteCard(c) {
     ? `<button onclick="cancelarCliente('${c.id}')" title="Ya pagó todo: marcar como cancelado" style="${redondo(`background:${C.greenSoft};color:${C.green};`)}">✓</button>`
     : cobrar
       ? `<button onclick="cobrarWhatsApp('${c.id}')" title="Cobrar por WhatsApp" style="${redondo("background:#E3F8EA;color:#1DA851;")}">💬</button>`
-      : `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="${redondo(`background:${C.redSoft};color:${C.red};`)}">×</button>`;
-  const borrar = cobrar || pagado ? `<button onclick="removeCliente('${c.id}')" title="Eliminar cliente" style="background:none;border:none;color:${C.muted};font-size:15px;cursor:pointer;padding:6px 3px;">×</button>` : "";
+      : "";
   const sello = atrasado ? "ATRASADO" : (pagado ? "PAGADO" : "AL DÍA");
   const detalle = pagado ? "Sin saldo pendiente"
     : atrasado ? `${c.calc.diasAtraso} días · ${cop(c.valorCuota)}`
@@ -1572,7 +1571,7 @@ function renderClienteCard(c) {
           <span style="display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11.5px;color:${C.muted};margin-top:2px;"><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${detalle}</span>${puntos}</span>
         </span>
       </button>
-      <div style="display:flex;align-items:center;">${accion}${borrar}</div>
+      <div style="display:flex;align-items:center;">${accion}</div>
     </div>`;
 }
 
@@ -1733,6 +1732,7 @@ function renderClientes() {
       <span style="font-size:12px;color:${C.muted};">Próx. pago: ${fechaCorta(cl.proximaFechaPago)}</span>
     </div>
     ${resumenDeudaHtml(cl)}
+    ${ui.editPrestamo || ui.showAddPagoCap || ui.showAddPagoInt ? "" : `<button onclick="abrirPago('auto')" style="width:100%;background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:13px;margin:0 0 14px;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;">+ Registrar pago</button>`}
     <div style="font-size:14px;line-height:1.75;color:${C.text};">
       <div>Prestado <b>${cop(cl.montoPrestado)}</b> → Total a pagar <b>${cop(cl.calc.totalPagar)}</b></div>
       <div>Cuota <b style="color:${C.green};">${cop(cl.valorCuota)}</b> · ${cl.numeroCuotas} cuota${cl.numeroCuotas === 1 ? "" : "s"} · <span style="color:${cl.calc.cuotasPendientes > 0 ? C.goldText : C.green};font-weight:700;">${cl.calc.cuotasPendientes} pendiente${cl.calc.cuotasPendientes === 1 ? "" : "s"}</span></div>
@@ -1743,7 +1743,7 @@ function renderClientes() {
       ${!ui.editPrestamo
         ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button onclick="toggleEditPrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✎ Editar</button>
-            <button onclick="toggleAmpliar('${cl.id}')" style="background:${C.gold};color:${C.bg};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">+ Prestar más</button>
+            <button onclick="toggleAmpliar('${cl.id}')" style="background:${C.surface2};color:${C.text};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">+ Prestar más</button>
             <button onclick="abrirEstadoCuenta('${cl.id}')" style="background:${C.surface2};color:${C.text};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">🧾 Estado</button>
             ${(cl.calc.cuotasPendientes > 0 && cl.calc.capitalAdeudado > 0) ? `<button onclick="cobrarWhatsApp('${cl.id}')" style="background:#E3F8EA;color:#1DA851;border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">💬 Cobrar</button>` : ""}
             ${(cl.calc.cuotasPendientes === 0 || cl.calc.capitalAdeudado <= 0) ? `<button onclick="cancelarCliente('${cl.id}')" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;">✓ Cancelado</button>` : ""}
@@ -1769,13 +1769,14 @@ function renderClientes() {
               <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Entregué por transferencia</span>${inputHtml("f-p-tra", "0", 'inputmode="numeric" value="' + (tra || "") + '"')}</div>`;
             })()}
             <button onclick="savePrestamo()" style="background:${C.greenSoft};color:${C.green};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;align-self:flex-start;">Listo</button>
+            <button onclick="removeCliente('${cl.id}')" style="background:${C.redSoft};color:${C.red};border:none;border-radius:999px;padding:8px 13px;font-weight:700;font-size:12.5px;font-family:inherit;cursor:pointer;align-self:flex-end;margin-top:10px;">Eliminar préstamo</button>
           </div>`}
     </div>`, "margin-bottom:20px;");
 
+  html += renderRegistrarPago(cl);   // el formulario sale justo debajo de la tarjeta
   if (ui.ampliar === cl.id) html += renderAmpliar(cl);
   html += renderHistorial(cl);
   html += renderAnteriores(cl);
-  html += renderRegistrarPago(cl);
   return html;
 }
 
@@ -1990,7 +1991,7 @@ function abrirPago(t) {
 }
 function cerrarPago() { ui.showAddPagoCap = false; ui.showAddPagoInt = false; render(); }
 function renderRegistrarPago(cl) {
-  if (!ui.showAddPagoCap && !ui.showAddPagoInt) return ghostBtn("+ Registrar pago", "abrirPago('auto')");
+  if (!ui.showAddPagoCap && !ui.showAddPagoInt) return "";   // el botón está en la tarjeta del cliente
   const cal = calendarioCuotas(cl);
   const esInt = !!ui.showAddPagoInt;
   const chip = (activo) => `flex:1;background:${activo ? C.gold : C.surface2};color:${activo ? C.bg : C.text};border:none;border-radius:999px;padding:10px 12px;font-weight:700;font-size:13px;font-family:inherit;cursor:pointer;`;
@@ -2030,7 +2031,7 @@ function renderRegistrarPago(cl) {
       <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "submitPagoInt()")}${ghostBtn("Cancelar", "cerrarPago()", false)}</div>
     </div>`;
   }
-  return `<div id="form-pago">${card(selector + form)}</div>`;
+  return `<div id="form-pago" style="margin-bottom:20px;">${card(selector + form)}</div>`;
 }
 
 // ---------- Fechas para el filtro de la Caja ----------
@@ -2285,7 +2286,7 @@ function render() {
       <div style="max-width:640px;margin:0 auto;display:flex;align-items:center;gap:10px;">
         <div style="width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFE39A,#D9952B);color:${C.bg};display:flex;align-items:center;justify-content:center;font-family:${FONT_D};font-size:22px;font-weight:700;flex-shrink:0;">$</div>
         <div style="flex:1;min-width:0;">
-          <div style="font-family:${FONT_D};font-size:22px;font-weight:700;color:#F2A93B;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw;">${esc((state.meta && state.meta.negocio) || "Negocio de préstamos")}</div>
+          <div style="font-family:${FONT_D};font-size:22px;font-weight:700;color:#F2A93B;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:55vw;">${esc((state.meta && state.meta.negocio) || "Préstamos")}</div>
           <div style="font-size:13px;color:${C.dMuted};margin-top:3px;">${subtitulo}</div>
         </div>
         <div style="font-size:12px;color:${C.dMuted};text-align:right;">${fechaHoy}</div>
