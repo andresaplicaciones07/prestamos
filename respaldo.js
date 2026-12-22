@@ -11,7 +11,7 @@
 
 // ---------- 1. Variables de configuración ----------
 const GOOGLE_CLIENT_ID = "1074281877164-2eq8ku7brpqhq70krk3k14eperukr9i7.apps.googleusercontent.com"; // OAuth Web de Google Cloud. No es secreto. Vacío = el respaldo usa el menú de compartir del celular
-const APP_VERSION = "2.1";                          // subir en cada actualización: se muestra en "Más"
+const APP_VERSION = "2.2";                          // subir en cada actualización: se muestra en "Más"
 const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata"; // carpeta oculta de la app: no ve el resto del Drive
 const DRIVE_ARCHIVO = "negocio-prestamos-backup.json";
 const DRIVE_KEY = "negocio-prestamos-drive";

@@ -1,6 +1,10 @@
 # prestamos
 Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet. Versión de uso personal.
 
+## Novedades v2.2
+- Corregido: la fecha de "Primer pago" ahora se respeta en préstamos con varias cuotas o con interés (antes se tomaba el primer día del período después del préstamo y podía cobrar interés al día siguiente).
+- El "Primer pago" se puede corregir desde "Editar" mientras no haya pagos registrados.
+
 ## Novedades v2.1
 - Botón "Prestar más" en el cliente: suma lo que debe con la plata nueva y arma cuotas nuevas. En Caja solo sale la plata nueva.
 - Al corregir un pago se puede repartir entre efectivo y transferencia.

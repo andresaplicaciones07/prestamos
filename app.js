@@ -602,22 +602,31 @@ function diasDePeriodo(txt) {
   const m = String(txt || "").match(/\d{1,2}/g) || [];
   return [...new Set(m.map(Number).filter((d) => d >= 1 && d <= 31))].sort((a, b) => a - b);
 }
+// Fecha del primer pago escrita por el usuario (solo vale si es después del préstamo).
+function primerPagoEscrito(cl) {
+  const f = cl.primerPago || "";
+  return /^\d{4}-\d{2}-\d{2}$/.test(f) && f > cl.fechaInicio ? f : "";
+}
 // Secuencia base de fechas según el "Periodo de pago" (sin saltar ninguna)
 function secuenciaFechas(cl, count) {
   const out = [];
   if (!cl.fechaInicio || count < 1) return out;
   const dias = diasDePeriodo(cl.periodoPago);
+  // "Primer pago" escrito a mano: la tabla arranca ahí y sigue con el período desde esa fecha.
+  const primero = primerPagoEscrito(cl);
+  const desde = primero || cl.fechaInicio;
+  if (primero) out.push(primero);
   if (!dias.length) {
-    for (let i = 1; i <= count; i++) out.push(sumarDias(cl.fechaInicio, 15 * i));
+    for (let i = 1; out.length < count; i++) out.push(sumarDias(desde, 15 * i));
     return out;
   }
-  let [y, m] = cl.fechaInicio.split("-").map(Number);
+  let [y, m] = desde.split("-").map(Number);
   let guard = 0;
   while (out.length < count && guard++ < 1200) {
     const ult = new Date(y, m, 0).getDate();
     for (const d of dias) {
       const iso = y + "-" + pad2(m) + "-" + pad2(Math.min(d, ult));
-      if (iso > cl.fechaInicio && out.length < count && out[out.length - 1] !== iso) out.push(iso);
+      if (iso > desde && out.length < count && out[out.length - 1] !== iso) out.push(iso);
     }
     m++; if (m > 12) { m = 1; y++; }
   }
@@ -642,33 +651,16 @@ function fechaManual(cl) {
 }
 // Préstamo de 1 cuota sin interés por período: "Próxima fecha pago" se escribe a mano y manda.
 function fechaManualEditable(cl) { return !moraAutomatica(cl) && (cl.numeroCuotas || 1) <= 1; }
-// Resto de préstamos: la fecha se puede corregir SOLO antes del primer pago (sin pagos de capital ni de
-// interés y sin intereses vencidos). La app ajusta el "Periodo de pago" para que la tabla cuadre.
-function fechaEditablePorPeriodo(cl) {
-  if (fechaManualEditable(cl) || !diasDePeriodo(cl.periodoPago).length) return false;
-  if ((cl.cuotasCapital || []).length || (cl.cuotasInteres || []).length) return false;
-  return !(calendarioCuotas(cl).pendientes || []).length;
+// Resto de préstamos: el "Primer pago" se puede corregir mientras no haya pagos registrados
+// (aunque ya se haya generado interés por una fecha mal puesta).
+function primerPagoEditable(cl) {
+  if (fechaManualEditable(cl)) return false;
+  return !(cl.cuotasCapital || []).length && !(cl.cuotasInteres || []).length && !cl.periodosCorridos;
 }
-function fechaEditable(cl) { return fechaManualEditable(cl) || fechaEditablePorPeriodo(cl); }
-// Cambia el día del período que corresponde a la fecha vieja por el día de la fecha nueva.
-// Si el calendario no queda exactamente en la fecha escrita, deja todo como estaba y avisa.
-function ajustarPeriodoPorFecha(cl, fechaAntes, fechaNueva) {
-  const dias = diasDePeriodo(cl.periodoPago);
-  const [y, m, d0] = fechaAntes.split("-").map(Number);
-  const ult = new Date(y, m, 0).getDate();
-  const i = dias.findIndex((d) => Math.min(d, ult) === d0);
-  if (i < 0) return { ok: false, msg: "No se pudo ajustar el período con esa fecha. Corrige el Periodo de pago." };
-  const nuevos = dias.slice();
-  nuevos[i] = Number(fechaNueva.split("-")[2]);
-  const periodoAnterior = cl.periodoPago;
-  cl.periodoPago = [...new Set(nuevos)].sort((a, b) => a - b).join(" y ");
-  const sig = calendarioCuotas(cl).filas.find((f) => !f.completa);
-  if (!sig || sig.fecha !== fechaNueva) {
-    cl.periodoPago = periodoAnterior;
-    return { ok: false, msg: "Con ese día el calendario no cae en el " + dm(fechaNueva) + ". La primera fecha es el primer día del período después de la fecha del préstamo. Si hace falta, cambia la fecha del préstamo." };
-  }
-  cl.moraFechas = [];
-  return { ok: true };
+function fechaEditable(cl) { return fechaManualEditable(cl) || primerPagoEditable(cl); }
+// Fecha que muestra el formulario de edición.
+function fechaDelFormulario(cl) {
+  return primerPagoEditable(cl) ? (secuenciaFechas(cl, 1)[0] || "") : (cl.proximaFechaPago || "");
 }
 // Fechas BASE de las cuotas (sin correr por atrasos): solo salta los períodos donde se pagó interés.
 function fechasCuotasBase(cl) {
@@ -927,6 +919,8 @@ function submitAddCliente() {
   // movId liga este préstamo con su movimiento de salida en Caja, para
   // poder editarlo/borrarlo junto con el cliente más adelante.
   const nuevo = { id: uid(), nombre, telefono, fechaInicio, montoPrestado: monto, valorCuota: cuota || monto, interes, tasaInteres: tasa, periodoPago: periodo, numeroCuotas: nCuotas, proximaFechaPago: proxima, cuotasCapital: [], cuotasInteres: [] };
+  if (proxima > fechaInicio) nuevo.primerPago = proxima;
+  sincronizarProxima(nuevo);
   state.clientes.push(nuevo);
   crearSalidaPrestamo(nuevo, sal.efe, sal.tra);
   save();
@@ -973,8 +967,8 @@ function savePrestamo() {
     if (!sal.ok) { alert("Efectivo + transferencia debe sumar " + cop(montoNuevo) + " (el monto prestado)."); return; }
   }
   // Valores de antes de guardar: sirven para saber qué tipo de fecha mostraba el formulario.
-  const modoFecha = fechaManualEditable(cl) ? "manual" : (fechaEditablePorPeriodo(cl) ? "periodo" : "");
-  const proxAntes = cl.proximaFechaPago, periodoAntes = cl.periodoPago, inicioAntes = cl.fechaInicio;
+  const modoFecha = fechaManualEditable(cl) ? "manual" : (primerPagoEditable(cl) ? "primero" : "");
+  const fechaAntes = fechaDelFormulario(cl);
   const nuevoNombre = document.getElementById("f-p-nombre").value.trim();
   cl.nombre = nuevoNombre || cl.nombre;
   cl.telefono = document.getElementById("f-p-tel").value.trim();
@@ -985,17 +979,18 @@ function savePrestamo() {
   cl.tasaInteres = Number(document.getElementById("f-p-tasa").value.replace(/[^\d.]/g, "")) || 0;
   cl.periodoPago = document.getElementById("f-p-periodo").value.trim();
   cl.numeroCuotas = Number(document.getElementById("f-p-ncuotas").value.replace(/[^\d]/g, "")) || 1;
-  // Fecha escrita: en 1 cuota sin interés manda tal cual; en los demás, solo antes del primer pago,
-  // y la app ajusta el período para que la tabla caiga en esa fecha.
+  // Fecha escrita: en 1 cuota sin interés manda tal cual; en los demás es el primer pago,
+  // y solo se puede cambiar mientras no haya pagos.
   const campoProx = document.getElementById("f-p-proxima");
   const escrita = campoProx && !campoProx.disabled ? campoProx.value : "";
   if (modoFecha === "manual") {
     if (escrita) cl.proximaFechaPago = escrita;
-  } else if (modoFecha === "periodo" && escrita && escrita !== proxAntes) {
-    const tocoOtros = cl.periodoPago !== periodoAntes || cl.fechaInicio !== inicioAntes;
-    if (!tocoOtros) {
-      const r = ajustarPeriodoPorFecha(cl, proxAntes, escrita);
-      if (!r.ok) alert(r.msg);
+  } else if (modoFecha === "primero" && escrita && escrita !== fechaAntes) {
+    if (escrita <= cl.fechaInicio) alert("El primer pago debe ser después de la fecha del préstamo.");
+    else {
+      cl.primerPago = escrita;
+      cl.moraFechas = [];            // se borra el interés generado con la fecha equivocada
+      cl.interesesAnulados = [];
     }
   }
   // La fecha de arriba se vuelve a copiar de la tabla, para que nunca difieran.
@@ -1074,7 +1069,7 @@ function partesPago(cl, gk) { return cl.cuotasCapital.filter((p) => (p.grupoId |
 // ---------- Prestar más sobre un préstamo vigente ----------
 // Lo anterior (datos y pagos) se guarda en cl.anteriores y el préstamo arranca un
 // calendario nuevo con la deuda sumada. En Caja solo sale la plata nueva.
-const CAMPOS_TRAMO = ["montoPrestado", "valorCuota", "interes", "tasaInteres", "periodoPago", "numeroCuotas", "fechaInicio", "proximaFechaPago", "periodosCorridos", "moraFechas", "interesesAnulados", "movId", "movId2"];
+const CAMPOS_TRAMO = ["montoPrestado", "valorCuota", "interes", "tasaInteres", "periodoPago", "numeroCuotas", "fechaInicio", "proximaFechaPago", "primerPago", "periodosCorridos", "moraFechas", "interesesAnulados", "movId", "movId2"];
 function anteriores(cl) { return cl.anteriores || []; }
 function todosCapital(cl) { return [...anteriores(cl).flatMap((a) => a.cuotasCapital), ...cl.cuotasCapital]; }
 function todosInteres(cl) { return [...anteriores(cl).flatMap((a) => a.cuotasInteres), ...cl.cuotasInteres]; }
@@ -1115,7 +1110,7 @@ function renderAmpliar(cl) {
       <option value="si">Sumarlo a la deuda</option><option value="no">No cobrarlo</option></select></div>` : ""}
     ${fila(campo("Tasa %", "f-am-tasa", 'inputmode="decimal" value="' + tasa + '" oninput="actualizarAmpliar(\'tasa\')"'), campo("N° de cuotas", "f-am-n", num(n, "n")))}
     ${fila(campo("Valor cuota (puede cambiarlo)", "f-am-cuota", num(Math.round(saldo / n) + intPer, "cuota")), campo("Interés por período", "f-am-interes", num(cl.interes ? (intPer || cl.interes) : 0, "interes")))}
-    ${fila(campoEdit("Periodo de pago", inputHtml("f-am-periodo", "ej. 15 y 30", 'value="' + esc(cl.periodoPago || "") + '"')), campoEdit("Próximo pago (si es 1 cuota)", inputHtml("f-am-proxima", "", 'type="date" value="' + prox + '"')))}
+    ${fila(campoEdit("Periodo de pago", inputHtml("f-am-periodo", "ej. 15 y 30", 'value="' + esc(cl.periodoPago || "") + '"')), campoEdit("Primer pago", inputHtml("f-am-proxima", "", 'type="date" value="' + prox + '"')))}
     <div id="am-resumen" style="background:${C.greenSoft};border-radius:12px;padding:10px 12px;font-size:13px;">Escriba la plata nueva que pide.</div>
     <div style="display:flex;gap:8px;">${primaryBtn("Guardar", "guardarAmpliar()")}${ghostBtn("Cancelar", "toggleAmpliar('" + cl.id + "')", false)}</div>
   </div>`, "margin-bottom:20px;");
@@ -1151,6 +1146,7 @@ function guardarAmpliar() {
   cl.anteriores = [...anteriores(cl), { fecha: hoy, nuevo, saldo: Math.max(c.capitalAdeudado, 0), movIds, datos, cuotasCapital: cl.cuotasCapital, cuotasInteres: cl.cuotasInteres }];
   CAMPOS_TRAMO.forEach((k) => delete cl[k]);
   Object.assign(cl, { montoPrestado: base, valorCuota: cuota, numeroCuotas: n, interes, tasaInteres: tasa, periodoPago: periodo, fechaInicio: hoy, proximaFechaPago: proxima || hoy, cuotasCapital: [], cuotasInteres: [] });
+  if (proxima > hoy) cl.primerPago = proxima;
   sincronizarProxima(cl);
   papelera = null; ui.ampliar = null; ui.filaAbierta = null;
   save(); render();
@@ -1631,7 +1627,7 @@ function renderDashboard() {
       ${inputHtml("f-cl-nombre", "Nombre del deudor")}
       ${inputHtml("f-cl-tel", "WhatsApp del cliente (opcional)", 'inputmode="tel"')}
       <div style="display:flex;gap:10px;"><div style="flex:1;"><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">Fecha del préstamo</div>${inputHtml("f-cl-fecha", "", 'type="date" value="' + hoyISO() + '"')}</div>
-      <div style="flex:1;"><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">Próxima fecha de pago</div>${inputHtml("f-cl-proxima", "", 'type="date"' + (ui.prefill ? ' value="' + ui.prefill.proxima + '"' : ""))}</div></div>
+      <div style="flex:1;"><div style="font-size:12px;font-weight:600;color:${C.muted};margin-bottom:4px;">Primer pago</div>${inputHtml("f-cl-proxima", "", 'type="date"' + (ui.prefill ? ' value="' + ui.prefill.proxima + '"' : ""))}</div></div>
       <div style="display:flex;gap:10px;">${inputHtml("f-cl-monto", "Monto prestado", 'inputmode="numeric"' + (ui.prefill ? ' value="' + ui.prefill.monto + '"' : ""))}${inputHtml("f-cl-cuota", "Valor cuota", 'inputmode="numeric"' + (ui.prefill ? ' value="' + ui.prefill.cuota + '"' : ""))}</div>
       <div style="display:flex;gap:10px;">${inputHtml("f-cl-interes", "Interés por período", 'inputmode="numeric"' + (ui.prefill ? ' value="' + ui.prefill.interes + '"' : ""))}${inputHtml("f-cl-tasa", "Tasa interés %", 'inputmode="decimal"' + (ui.prefill ? ' value="' + ui.prefill.tasa + '"' : ""))}</div>
       <div style="display:flex;gap:10px;">${inputHtml("f-cl-periodo", "Periodo de pago (ej. 6 y 21)", ui.prefill ? 'value="' + esc(ui.prefill.periodo) + '"' : "")}${inputHtml("f-cl-ncuotas", "N° de cuotas", 'inputmode="numeric" value="' + (ui.prefill ? ui.prefill.n : 1) + '"')}</div>
@@ -1762,8 +1758,8 @@ function renderClientes() {
             <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Tasa interés %</span>${inputHtml("f-p-tasa", "", 'inputmode="decimal" value="' + cl.tasaInteres + '"')}</div>
             <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Periodo de pago</span>${inputHtml("f-p-periodo", "", 'value="' + esc(cl.periodoPago) + '"')}</div>
             <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">N° de cuotas</span>${inputHtml("f-p-ncuotas", "", 'inputmode="numeric" value="' + cl.numeroCuotas + '"')}</div>
-            <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">Próxima fecha pago</span>${inputHtml("f-p-proxima", "", 'type="date" value="' + cl.proximaFechaPago + '"' + (fechaEditable(cl) ? "" : ' disabled style="opacity:.6"'))}</div>
-            ${fechaEditable(cl) ? "" : `<div style="font-size:11.5px;color:${C.muted};line-height:1.4;margin-top:-4px;">La calcula la app. Si te equivocaste, corrige el Periodo de pago o la fecha del préstamo.</div>`}
+            <div style="display:flex;align-items:center;gap:10px;"><span style="font-size:12px;color:${C.muted};width:108px;flex-shrink:0;line-height:1.25;">${primerPagoEditable(cl) ? "Primer pago" : "Próxima fecha pago"}</span>${inputHtml("f-p-proxima", "", 'type="date" value="' + fechaDelFormulario(cl) + '"' + (fechaEditable(cl) ? "" : ' disabled style="opacity:.6"'))}</div>
+            ${fechaEditable(cl) ? "" : `<div style="font-size:11.5px;color:${C.muted};line-height:1.4;margin-top:-4px;">La calcula la app a partir de los pagos registrados.</div>`}
             ${(() => {
               const movs = [cl.movId, cl.movId2].map((id) => state.movimientos.find((x) => x.id === id)).filter(Boolean);
               if (!movs.length) return "";
