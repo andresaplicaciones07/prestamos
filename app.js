@@ -687,7 +687,10 @@ function planPrestamo(cl) {
   const auto = moraAutomatica(cl);
   const corridas = periodosCubiertos(cl).map((x) => ({ tipo: "int", fecha: x.fecha, interes: x.interes }));
   const cubiertas = new Set(corridas.map((x) => x.fecha));
-  const anuladas = new Set((cl.interesesAnulados || []).map((a) => a.fecha));
+  const vigentes = anuladosVigentes(cl);
+  const anuladas = new Set(vigentes.map((a) => a.fecha));
+  // Fechas perdonadas en las que no se pagó cuota: se saltan y la cuota pasa a la siguiente.
+  const saltadas = new Set(vigentes.filter((a) => a.salta && (cl.cuotasCapital || []).some((x) => x.fecha > a.fecha)).map((a) => a.fecha));
   const guardadas = new Set(cl.moraFechas || []);
   const pagos = cl.cuotasCapital || [];
   const capTotal = pagos.reduce((t, x) => t + (x.monto || 0), 0);
@@ -698,7 +701,7 @@ function planPrestamo(cl) {
     fechas = []; pendientes = []; nuevas = [];
     for (const d of secuenciaFechas(cl, tam)) {
       if (fechas.length >= n) break;
-      if (cubiertas.has(d)) continue;
+      if (cubiertas.has(d) || (auto && saltadas.has(d))) continue;
       let esInt = false;
       if (auto && d < hoy && !anuladas.has(d)) {
         const meta = v * (fechas.length + 1) - 0.5;
@@ -725,6 +728,23 @@ function planPrestamo(cl) {
   const porFecha = (a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0);
   const mezcla = [...filas, ...corridas, ...pendientes].sort(porFecha);
   return { filas, corridas, pendientes, nuevas, mezcla, aFavor: Math.max(resto, 0), auto };
+}
+// Intereses no cobrados que siguen valiendo: si se borra el pago que los perdonó, vuelven a cobrarse.
+function anuladosVigentes(cl) {
+  const grupos = new Set((cl.cuotasCapital || []).map((p) => p.grupoId || p.id));
+  return (cl.interesesAnulados || []).filter((a) => a && (!a.grupo || grupos.has(a.grupo)));
+}
+// Se decide una sola vez por fecha perdonada: si quedó sin cuota pagada, se salta.
+function marcarSaltos(cl) {
+  if (!cl || !moraAutomatica(cl)) return false;
+  const nuevos = anuladosVigentes(cl).filter((a) => a.salta === undefined);
+  if (!nuevos.length) return false;
+  const filas = planPrestamo(cl).filas;
+  nuevos.forEach((a) => {
+    const f = filas.find((x) => x.fecha === a.fecha);
+    a.salta = !!f && !f.completa && (cl.cuotasCapital || []).some((x) => x.fecha > a.fecha);
+  });
+  return true;
 }
 // Fechas de las cuotas reales (ya corridas si hubo intereses pendientes)
 function fechasCuotas(cl) { return planPrestamo(cl).filas.map((f) => f.fecha); }
@@ -775,6 +795,7 @@ function sincronizarTodo() {
   let cambio = false;
   state.clientes.forEach((cl) => {
     if (!cl || !Array.isArray(cl.cuotasCapital) || !Array.isArray(cl.cuotasInteres)) return;
+    if (marcarSaltos(cl)) cambio = true;
     if (sincronizarMora(cl)) cambio = true;
     const antes = cl.proximaFechaPago;
     sincronizarProxima(cl);
@@ -1038,25 +1059,27 @@ function submitPagoCap() {
   // Regla: si el pago completa la cuota atrasada, los intereses pendientes se dan por no cobrados
   // (el cliente solo pagó tarde). Quedan anotados en "Intereses no cobrados" con "Volver a cobrar".
   // Si el pago es parcial no se borra nada. Para cobrar el interés, se registra ANTES en "Pagos de interés".
+  const grupo = uid();
   const pendientes = calendarioCuotas(cl).pendientes || [];
   if (pendientes.length) {
     const ap0 = aplicacionPago(cl, total);
-    if (ap0.partes.length && ap0.partes[0].completa) pendientes.forEach((p) => perdonarInteres(cl, p.fecha, p.interes));
+    if (ap0.partes.length && ap0.partes[0].completa) pendientes.forEach((p) => perdonarInteres(cl, p.fecha, p.interes, grupo));
   }
-  guardarPagoCap(cl, fecha, efe, tra);
+  guardarPagoCap(cl, fecha, efe, tra, grupo);
 }
-function guardarPagoCap(cl, fecha, efe, tra) {
+function guardarPagoCap(cl, fecha, efe, tra, grupo) {
   const total = efe + tra;
   // Se calcula ANTES de guardar, para saber a qué cuotas va.
   const ap = aplicacionPago(cl, total);
   const detalle = detalleCaja(ap);
-  const grupoId = uid();
+  const grupoId = grupo || uid();
   [["efectivo", efe], ["transferencia", tra]].forEach(([medioPago, monto]) => {
     if (!monto) return;
     const movId = uid();
     cl.cuotasCapital.push({ id: uid(), grupoId, fecha, monto, movId, medioPago, detalle });
     state.movimientos.push({ id: movId, fecha, concepto: "PAGARON", gasto: 0, ingreso: monto, obs: cl.nombre, medioPago, detalle });
   });
+  marcarSaltos(cl);
   sincronizarProxima(cl);
   save(); ui.showAddPagoCap = false;
   const atrasadas = calendarioCuotas(cl).filas.filter((f) => f.vencida).map((f) => dm(f.fecha));
@@ -1286,9 +1309,9 @@ function registrarInteresPagado(cl, fecha, monto) {
   state.movimientos.push({ id: movId, fecha: hoyISO(), concepto: "INTERESES", gasto: 0, ingreso: monto, obs: cl.nombre + " · interés " + dm(fecha), medioPago: "efectivo" });
 }
 // Marca un interés pendiente como "no cobrado" (pagó con atraso), sin preguntar.
-function perdonarInteres(cl, fecha, monto) {
-  cl.interesesAnulados = cl.interesesAnulados || [];
-  if (!cl.interesesAnulados.some((a) => a.fecha === fecha)) cl.interesesAnulados.push({ fecha, monto, cuando: hoyISO() });
+function perdonarInteres(cl, fecha, monto, grupo) {
+  cl.interesesAnulados = (cl.interesesAnulados || []).filter((a) => a.fecha !== fecha);
+  cl.interesesAnulados.push({ fecha, monto, cuando: hoyISO(), grupo });
 }
 // "Pagó con atraso": no se cobra el interés de esa fecha. La cuota vuelve a su fecha y queda anotado.
 function anularInteres(clId, fecha) {
@@ -1823,12 +1846,12 @@ function filasHistorial(cl, cal) {
   const int = repartoInteres(cl);
   const filas = [];
   cal.mezcla.forEach((f) => {
-    if (f.tipo === "cuota") filas.push({ k: "c" + f.n, tipo: "cuota", fecha: f.fecha, f, segs: cap.porCuota.get(f.n) || [], anulado: (cl.interesesAnulados || []).find((a) => a && a.fecha === f.fecha) });
+    if (f.tipo === "cuota") filas.push({ k: "c" + f.n, tipo: "cuota", fecha: f.fecha, f, segs: cap.porCuota.get(f.n) || [], anulado: anuladosVigentes(cl).find((a) => a.fecha === f.fecha) });
     else if (f.tipo === "int") filas.push({ k: "i" + f.fecha, tipo: "int", fecha: f.fecha, interes: f.interes, pagos: int.mapa.get(f.fecha) || [] });
     else filas.push({ k: "p" + f.fecha, tipo: "intpend", fecha: f.fecha, interes: f.interes });
   });
   // Solo si no hay una cuota con esa fecha, el interés no cobrado queda como fila suelta
-  (cl.interesesAnulados || []).filter((a) => a && /^\d{4}-\d{2}-\d{2}$/.test(a.fecha) && !filas.some((r) => r.tipo === "cuota" && r.fecha === a.fecha)).forEach((a) => {
+  anuladosVigentes(cl).filter((a) => /^\d{4}-\d{2}-\d{2}$/.test(a.fecha) && !filas.some((r) => r.tipo === "cuota" && r.fecha === a.fecha)).forEach((a) => {
     filas.push({ k: "n" + a.fecha, tipo: "nocobrado", fecha: a.fecha, monto: Number(a.monto) || 0, cuando: a.cuando });
   });
   const sueltos = [];

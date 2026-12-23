@@ -1,6 +1,10 @@
 # prestamos
 Negocio de Préstamos: PWA para controlar clientes, cuotas, cobros y caja. Funciona sin internet. Versión de uso personal.
 
+## Novedades v2.5
+- Al perdonar intereses con un pago atrasado, la fecha que quedó sin cuota se salta y la cuota pasa a la fecha siguiente (ya no queda "Vencida"). El interés queda como "No cobrado", con "Volver a cobrar".
+- Si se borra el pago, los intereses que perdonó vuelven a cobrarse.
+
 ## Novedades v2.4
 - Caja más corta: saldo (con efectivo y transferencias), Ingreso/Gasto, cierre y movimientos. Fechas y resumen quedan plegados; "Limpiar movimientos viejos" va al final.
 - Tarjeta del cliente ordenada en cuadrícula.
